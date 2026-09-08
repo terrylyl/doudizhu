@@ -179,6 +179,19 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
 .opps .opp .nm{font-size:13.5px;font-weight:600;white-space:nowrap}
 .opps .opp .ds{font-size:11.5px;color:var(--muted);flex:1;min-width:0;line-height:1.4}
 
+/* 明牌的座位：描金 + 角标，点一下能看他的牌 */
+.seat.is-exposed{border-color:rgba(255,212,107,.75);cursor:pointer}
+.seat.is-exposed::after{
+  position:absolute;right:8px;bottom:6px;z-index:3;
+  padding:1px 6px;border-radius:999px;content:"明牌 · 看牌";
+  font-size:9.5px;color:#3a2400;background:linear-gradient(180deg,#ffd98a,#e79216);
+}
+.seat.right.is-exposed::after{right:auto;left:8px}
+.exposed-hand{
+  display:flex;flex-wrap:wrap;gap:4px;justify-content:center;
+  padding:10px 4px;border:1px solid var(--line);border-radius:12px;background:rgba(0,0,0,.22);
+}
+
 /* 牌桌 -------------------------------------------------------------------- */
 .table{
   position:relative;
@@ -493,6 +506,41 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
   </div>
 </div>
 
+<!-- 抢地主：叫分之后。叫满 3 分则跳过这一步 -->
+<div class="overlay" id="grabOverlay">
+  <div class="sheet">
+    <h2 id="grabTitle">抢地主</h2>
+    <p class="lead" id="grabLead"></p>
+    <div class="bids two">
+      <button class="ghost" data-grab="0">不抢</button>
+      <button class="primary" data-grab="1" id="grabYes">抢 ×2</button>
+    </div>
+  </div>
+</div>
+
+<!-- 明牌：只有地主能明，且排在农民加倍之前 -->
+<div class="overlay" id="exposeOverlay">
+  <div class="sheet">
+    <h2>明牌</h2>
+    <p class="lead" id="exposeLead"></p>
+    <div class="bids two">
+      <button class="ghost" data-expose="0">不明牌</button>
+      <button class="primary" data-expose="1">明牌 ×3</button>
+    </div>
+  </div>
+</div>
+
+<!-- 明牌的地主亮出的手牌 -->
+<div class="overlay" id="exposedHandOverlay">
+  <div class="sheet">
+    <h2 id="exposedHandTitle">明牌手牌</h2>
+    <div class="exposed-hand" id="exposedHandCards"></div>
+    <div class="foot">
+      <button class="primary" id="closeExposedHand">关闭</button>
+    </div>
+  </div>
+</div>
+
 <!-- 加倍：地主定下之后、出牌之前 -->
 <div class="overlay" id="doubleOverlay">
   <div class="sheet">
@@ -573,11 +621,14 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
         54 张牌，你 + 2 名 AI，每人 17 张，底牌 3 张归地主。<br />
         牌型：单张、对子、三张、三带一/带对、顺子（≥5 张连续）、连对（≥3 对连续）、飞机（连续三张，可带翅膀）、炸弹（4 张同点）、火箭（双王）。<br />
         除炸弹和火箭外，必须同牌型、同张数才能比大小。<br /><br />
-        <b>积分：</b>一份 = 底分 × 叫分 × 2<sup>炸弹+火箭数</sup> × 春天倍数 × 加倍。<br />
+        <b>积分：</b>一份 = 底分 × 叫分 × 2<sup>炸弹+火箭+抢地主</sup> × 明牌 × 春天倍数 × 加倍。<br />
         地主分别和两名农民各结算一份，所以地主赢收两份、输付两份。<br />
         <b>春天：</b>地主走完而两名农民一张没出，×2；农民走完而地主只出过第一手（反春天），同样 ×2。<br />
+        <b>抢地主：</b>叫分后另外两家可以抢，原叫分者可以反抢，每抢一次倍数翻倍。<b>叫满 3 分则锁定地主位，不可抢</b>。<br />
+        <b>明牌：</b>只有地主能明牌，倍数 ×3，代价是手牌对两家公开 —— 他们会看着你的牌决定加倍，也会更针对你出牌。<br />
         <b>加倍：</b>定地主后，两名农民各自决定加不加倍（只影响自己那一份），地主看到结果后可以反加倍（对两家同时生效）。<br />
-        <b>记牌器：</b>花 500 积分一次性解锁，之后在设置里开关。显示两名对手手里各点数还剩几张。<br /><br />
+        <b>记牌器：</b>花 500 积分一次性解锁，之后在设置里开关。显示两名对手手里各点数还剩几张。<br />
+        <b>底分门槛：</b>打某档底分需要它 20 倍的积分，不够会自动降档；输光了补 100 分继续。<br /><br />
         <b>手牌操作：</b>点一下选中/取消；<b>按住横向滑过多张牌可连续多选</b>。<br />
         <b>键盘：</b>Enter 出牌 · 空格 不出 · H 提示 · T 托管。
       </div>
@@ -692,6 +743,11 @@ let state = {
      农民可以各加各的，所以地主是分别和两个农民结算，不是一个统一的倍数。 */
   doubles: [1,1,1],
 
+  /* 抢地主：每被抢一次翻一倍。叫满 3 分锁定地主位，不可抢。 */
+  grabCount: 0,
+  /* 明牌：地主亮牌，倍数 ×3。null = 没明牌，否则是明牌者的 pid（只可能是地主） */
+  exposed: null,
+
   /* 记牌器：花积分一次性解锁，之后可自由开关 */
   counterOn: false,
   unlocked: { counter:false },
@@ -700,11 +756,13 @@ let state = {
   personas: [null, 'steady', 'sly']
 };
 
-/* 本局的公共倍数：叫分 × 2^(炸弹+火箭) × 地主反加倍。
+/* 本局的公共倍数：叫分 × 2^(炸弹+火箭) × 2^抢地主 × 明牌 × 地主反加倍。
    春天要等结算才知道，农民各自的加倍也不在这里（那是每家单独的）。 */
+const EXPOSE_MULT = 3;
 function baseMultiplier(){
   const lordD = (state.landlordId == null) ? 1 : state.doubles[state.landlordId];
-  return (state.bidValue || 0) * Math.pow(2, state.bombCount) * lordD;
+  const expose = (state.exposed == null) ? 1 : EXPOSE_MULT;
+  return (state.bidValue || 0) * Math.pow(2, state.bombCount + state.grabCount) * expose * lordD;
 }
 
 /* 顶栏那个 chip 显示的倍数：站在「我」的角度。
@@ -720,7 +778,7 @@ function humanMultiplier(){
    完整快照：手机随时被切后台/杀进程，缺字段会让恢复出来的牌局判断错乱。
    只有 phase==='playing' 的快照才值得恢复；叫分中途退出直接重开一局。
    ========================= */
-const STORAGE_KEY = 'ddz_snapshot_v3';
+const STORAGE_KEY = 'ddz_snapshot_v4';
 const PREFS_KEY = 'ddz_prefs_v1';
 const WALLET_KEY = 'ddz_wallet_v1';
 
@@ -728,7 +786,7 @@ function saveState(){
   if(!CONFIG.enablePersistence) return;
   try{
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      v: 3,
+      v: 4,
       players: state.players.map(p=>({id:p.id, hand:p.hand})),
       bottom: state.bottom,
       landlordId: state.landlordId,
@@ -744,6 +802,8 @@ function saveState(){
       playCounts: state.playCounts,
       roundBase: state.roundBase,
       doubles: state.doubles,
+      grabCount: state.grabCount,
+      exposed: state.exposed,
       logLines: state.logLines.slice(0, 40)
     }));
   }catch(e){ /* 隐私模式 / 存储写满：忽略，游戏照常进行 */ }
@@ -755,7 +815,7 @@ function loadState(){
     const txt = localStorage.getItem(STORAGE_KEY);
     if(!txt) return false;
     const s = JSON.parse(txt);
-    if(!s || s.v !== 3) return false;
+    if(!s || s.v !== 4) return false;
     /* 统计数据无论如何都恢复，牌局本身只在「出牌阶段」才值得续上 */
     state.round = s.round || 0;
     state.stats = s.stats || state.stats;
@@ -779,6 +839,8 @@ function loadState(){
     state.playCounts = Array.isArray(s.playCounts) && s.playCounts.length===3 ? s.playCounts : [0,0,0];
     state.roundBase = (typeof s.roundBase === 'number' && s.roundBase > 0) ? s.roundBase : state.base;
     state.doubles = (Array.isArray(s.doubles) && s.doubles.length === 3) ? s.doubles : [1,1,1];
+    state.grabCount = s.grabCount || 0;
+    state.exposed = (typeof s.exposed === 'number') ? s.exposed : null;
     state.logLines = Array.isArray(s.logLines) ? s.logLines : [];
     return true;
   }catch(e){ return false; }
@@ -831,6 +893,53 @@ function loadWallet(){
     saveWallet();
   }
 }
+/* =========================
+   底分门槛与破产
+
+   底分不再是个纯设置项，而是「打上去的资格」：积分不够就自动降档。
+   这样输到后面会打不起大的，经济系统在下半场才还有意义。
+   门槛取底分的 20 倍 —— 大约能扛住一次叫 3 分带加倍的败局。
+   ========================= */
+const BASE_OPTIONS = [1, 5, 10, 20, 50];
+const BASE_GATE = 20;                 // 需要 底分 × 20 的积分才能打这一档
+const RELIEF_POINTS = 100;            // 破产救济金
+
+function baseRequirement(base){ return base * BASE_GATE; }
+function affordableBase(points){
+  let best = BASE_OPTIONS[0];
+  for(const b of BASE_OPTIONS) if(points >= baseRequirement(b)) best = b;
+  return best;
+}
+
+/* 每局开始前结算「资格」：钱不够就降档，连最低档都打不起就发救济金。
+   返回 true 表示发生了变化（用于提示）。 */
+function enforceBaseGate(){
+  let changed = false;
+
+  if(state.points[0] < baseRequirement(BASE_OPTIONS[0])){
+    /* 连 1 分底都打不起 —— 破产，补到救济线并记一笔 */
+    state.stats.busts = (state.stats.busts || 0) + 1;
+    state.points[0] = RELIEF_POINTS;
+    appendLog(`你输光了，补足 ${RELIEF_POINTS} 分继续（第 ${state.stats.busts} 次）。`);
+    showToast(`破产！补足 ${RELIEF_POINTS} 分`);
+    changed = true;
+  }
+
+  const max = affordableBase(state.points[0]);
+  if(state.base > max){
+    appendLog(`积分不足 ${baseRequirement(state.base)}，底分从 ${state.base} 降到 ${max}。`);
+    showToast(`积分不够，底分降到 ${max}`);
+    state.base = CONFIG.baseScore = max;
+    changed = true;
+  }
+  if(changed){
+    saveWallet();
+    const sel = el('baseScore');
+    if(sel) sel.value = String(state.base);
+  }
+  return changed;
+}
+
 function resetWallet(){
   state.points = [CONFIG.startPoints, CONFIG.startPoints, CONFIG.startPoints];
   saveWallet();
@@ -1212,6 +1321,14 @@ const PERSONAS = {
       rocket:['王炸！收工','双王在此'],
       pass:['嘶……过','算你狠'],
       last1:['就剩一张了啊','要走了要走了'],
+      grab:['这地主我抢了','让开，我来'],
+      expose:['明牌！看好了','敢不敢跟'],
+      oppGrab:['有种','抢啊，谁不会'],
+      oppBomb:['来劲了是吧','就这？'],
+      oppExpose:['狂','明牌？等着输'],
+      oppLast1:['拦住他！','别让他走'],
+      teamCall:['放心，交给我','我盯着'],
+      youAuto:['怎么，不玩了？','托管？没劲'],
       win:['痛快！','说了这把我赢'],
       lose:['再来再来！','手气背，不算']
     }
@@ -1229,6 +1346,14 @@ const PERSONAS = {
       rocket:['王炸，抱歉了','这把只能这样'],
       pass:['不出','留着后面用','你先请'],
       last1:['单牌了','就剩一张'],
+      grab:['这牌值得抢','我来当这个地主'],
+      expose:['明牌，稳了','这把有把握'],
+      oppGrab:['行，你来','看你本事'],
+      oppBomb:['意料之中','留着的是吧'],
+      oppExpose:['有底气','那得小心了'],
+      oppLast1:['他要走了，拦一手','注意，单张'],
+      teamCall:['知道了','我看着呢'],
+      youAuto:['交给电脑了？','那我们快点'],
       win:['承让','运气好'],
       lose:['打得不错','下把再说']
     }
@@ -1246,6 +1371,14 @@ const PERSONAS = {
       rocket:['王炸，藏得够久吧','压轴的来了'],
       pass:['……过','不急，你先'],
       last1:['单张咯','快了快了'],
+      grab:['这地主，我要了','嘿，让给我吧'],
+      expose:['明牌，赌一把','看清楚了'],
+      oppGrab:['急什么','抢吧抢吧'],
+      oppBomb:['哟，舍得了','早晚的事'],
+      oppExpose:['胆子不小','等着看'],
+      oppLast1:['他快走了，别放','这手得压'],
+      teamCall:['嗯，我有数','放心'],
+      youAuto:['不陪我们玩了？','躲起来了'],
       win:['都在我算计里','说了你会后悔'],
       lose:['算你运气','下次没这么便宜']
     }
@@ -1263,6 +1396,14 @@ const PERSONAS = {
       rocket:['王炸。困了','结束吧'],
       pass:['过','不出，省点力气','摸了'],
       last1:['一张','快结束了'],
+      grab:['那我抢一下？','来都来了'],
+      expose:['明就明吧','无所谓了'],
+      oppGrab:['随你','哦，你抢啊'],
+      oppBomb:['哇','炸了啊'],
+      oppExpose:['厉害厉害','佩服'],
+      oppLast1:['他单张了','要不拦一下？'],
+      teamCall:['嗯','好'],
+      youAuto:['一起摸鱼','正好歇会儿'],
       win:['赢了？哦','随便打打'],
       lose:['输了就输了','正好休息']
     }
@@ -1289,6 +1430,30 @@ const AI = {
   /* 加不加倍：手牌够强就加。
      地主已经吃了 3 张底牌、牌力天然高一截，所以门槛比农民高；
      农民已经加倍时地主更谨慎（对面敢加，多半有货）。 */
+  /* 抢不抢地主。抢来的地主要付双倍代价（倍数翻倍），所以门槛比叫分高。
+     反抢时对面已经表过态，说明他也有牌，再高一点。 */
+  chooseGrab: function(playerHand, pid, bidValue, isRegrab=false){
+    const persona = personaOf(pid);
+    const s = estimateHandStrength(playerHand) - persona.bidBias;
+    const t = this.bidThresholds[CONFIG.aiDifficulty] || this.bidThresholds.medium;
+    /* 以「值 3 分」的牌力为基准：够格坐地主位才值得翻倍去抢 */
+    let need = t[2];
+    if(isRegrab) need += 6;
+    if(bidValue >= 2) need += 5;          // 对面叫得高，牌多半也不差
+    if(s < need) return false;
+    return Math.random() < (persona.doubleBias < 0 ? 0.85 : 0.6);
+  },
+
+  /* 明不明牌。亮牌等于把优势交出去，只有牌好到「基本不会输」才划算，
+     所以门槛远高于叫分和加倍；佛系和稳健的基本不明。 */
+  chooseExpose: function(playerHand, pid){
+    const persona = personaOf(pid);
+    const s = estimateHandStrength(playerHand) - persona.bidBias;
+    const t = this.bidThresholds[CONFIG.aiDifficulty] || this.bidThresholds.medium;
+    if(s < t[2] + 22) return false;
+    return Math.random() < (persona.doubleBias < 0 ? 0.55 : 0.25);
+  },
+
   chooseDouble: function(playerHand, role, anyFarmerDoubled=false, pid=1){
     const s = estimateHandStrength(playerHand);
     const d = CONFIG.aiDifficulty;
@@ -1348,12 +1513,21 @@ const AI = {
     // compute score for candidate: lower is better to conserve high cards; harder difficulty picks higher-scoring plays
     const persona = personaOf(playerId);
 
+    /* 地主明牌了，农民就真的「看得见」他的牌 —— 这是明牌 ×3 的代价，
+       不能只是个倍数。看得见地主快走完时，农民必须死命拦：不再过牌，
+       炸弹也不再留。 */
+    const st = gameState || state;
+    const lid = st.landlordId;
+    const exposedLord = (st.exposed != null && st.exposed === lid && playerId !== lid);
+    const lordCards = (lid == null) ? 99 : st.players[lid].hand.length;
+    const mustBlock = exposedLord && lordCards <= 5;
+
     /* 炸弹的「舍不得程度」。
        只在「除了炸就没别的能压」时才有意义 —— 有普通牌能压的时候
        candScore 早就把炸弹排到最后了，再调权重也改不了结果。
        所以这里直接决定：为这一手，值不值得动炸弹。
        残局（手上没几张）谁都不再留着。 */
-    if(currentPlay && currentPlay.length > 0 && hand.length > 5){
+    if(currentPlay && currentPlay.length > 0 && hand.length > 5 && !mustBlock){
       const onlyBombs = valid.every(c=>{
         const t = detectHandType(c).type;
         return t === 'bomb' || t === 'rocket';
@@ -1386,8 +1560,9 @@ const AI = {
       // choose minimal beat if responding; if leading, choose longer combos
       if(currentPlay && currentPlay.length>0){
         valid.sort((a,b)=> candScore(a) - candScore(b));
-        /* 能压也不一定压：莽夫几乎必压，佛系经常懒得压 */
-        if(Math.random() < persona.passRate) return null;
+        /* 能压也不一定压：莽夫几乎必压，佛系经常懒得压。
+           但明牌的地主快走完时，看得见就必须拦，性格让位。 */
+        if(!mustBlock && Math.random() < persona.passRate) return null;
         return valid[0];
       } else {
         // lead: prefer sequences/triangles to shorten hand
@@ -1462,6 +1637,8 @@ function newDeal(){
   state.playCounts = [0,0,0];
   state.lastSettle = null;
   state.doubles = [1,1,1];
+  state.grabCount = 0;
+  state.exposed = null;
   state.roundBase = state.base;    // 本局的赌注从这一刻锁定
   resetBubbles();
   // deal 17 each
@@ -1521,20 +1698,127 @@ async function biddingPhase(gen){
     return await biddingPhase(gen);
   }
 
-  state.landlordId = highestBidder;
-  state.landlord = state.players[highestBidder];
+  state.bidValue = currentMax;   // 叫分即本局的基础倍数
+
+  /* 抢地主：叫满 3 分的锁死地主位不可抢，这让「叫 3 分」有了真正的意义
+     —— 贵，但没人能从你手里抢走。 */
+  let lord = highestBidder;
+  if(currentMax < 3){
+    lord = await grabPhase(gen, highestBidder, currentMax);
+    if(lord === 'cancel' || gen !== flowGen) return false;
+  }
+
+  state.landlordId = lord;
+  state.landlord = state.players[lord];
   state.landlord.hand = state.landlord.hand.concat(state.bottom);
   sortHandDesc(state.landlord.hand);
-  state.turn = state.landlordId;
+  state.turn = lord;
   state.phase = 'playing';
-  state.bidValue = currentMax;   // 叫分即本局的基础倍数
-  appendLog(`${state.landlord.name} 以 ${currentMax} 分成为地主，拿到底牌 ${labels(state.bottom)}`);
-  appendLog(`本局底分 ${state.roundBase}，起始倍数 ×${currentMax}。`);
+  appendLog(`${state.landlord.name} 成为地主，拿到底牌 ${labels(state.bottom)}`);
+  appendLog(`本局底分 ${state.roundBase}，起始倍数 ×${baseMultiplier()}。`);
   beep(760, 0.09);
   saveState();
   render();
   await sleep(500);
   return gen === flowGen;
+}
+
+/* 抢地主：叫分最高者暂坐地主位，另外两家依次可以抢；
+   有人抢了，原叫分者还有一次反抢的机会。每抢一次倍数翻倍。
+   返回最终地主的 pid，或 'cancel'。 */
+async function grabPhase(gen, bidder, bidValue){
+  state.phase = 'grabbing';
+  let lord = bidder;
+  const others = [0,1,2].filter(i=>i !== bidder);
+
+  for(const pid of others){
+    state.turn = pid;
+    render();
+    let grab;
+    if(pid === 0){
+      setTableHint(`${state.players[lord].name} 叫了 ${bidValue} 分，你要抢地主吗？`);
+      grab = await humanGrabPrompt(state.players[lord].name, bidValue, false);
+      if(gen !== flowGen || grab === 'cancel') return 'cancel';
+    } else {
+      setTableHint(`${state.players[pid].name} 考虑抢地主…`);
+      setBubble(pid, '想想…');
+      await sleep(Math.max(260, (state.aiThinkMs||CONFIG.aiThinkMs) * 0.6));
+      if(gen !== flowGen) return 'cancel';
+      grab = AI.chooseGrab(state.players[pid].hand, pid, bidValue);
+    }
+    if(grab){
+      state.grabCount++;
+      lord = pid;
+      appendLog(`${state.players[pid].name} 抢地主！倍数 ×2，当前 ×${bidValue * Math.pow(2, state.grabCount)}。`);
+      setBubble(pid, '抢地主');
+      if(pid !== 0) sayLine(pid, 'grab', true);
+      reactTo(pid, 'oppGrab');
+      beep(720, 0.1);
+    } else {
+      setBubble(pid, '不抢');
+    }
+    render();
+  }
+
+  /* 反抢：被抢了，原叫分者可以抢回来 */
+  if(lord !== bidder){
+    state.turn = bidder;
+    render();
+    let regrab;
+    if(bidder === 0){
+      setTableHint(`${state.players[lord].name} 抢走了地主，你要抢回来吗？`);
+      regrab = await humanGrabPrompt(state.players[lord].name, bidValue, true);
+      if(gen !== flowGen || regrab === 'cancel') return 'cancel';
+    } else {
+      setTableHint(`${state.players[bidder].name} 考虑反抢…`);
+      setBubble(bidder, '想想…');
+      await sleep(Math.max(260, (state.aiThinkMs||CONFIG.aiThinkMs) * 0.6));
+      if(gen !== flowGen) return 'cancel';
+      regrab = AI.chooseGrab(state.players[bidder].hand, bidder, bidValue, true);
+    }
+    if(regrab){
+      state.grabCount++;
+      lord = bidder;
+      appendLog(`${state.players[bidder].name} 反抢地主！倍数再翻倍，当前 ×${bidValue * Math.pow(2, state.grabCount)}。`);
+      setBubble(bidder, '反抢');
+      if(bidder !== 0) sayLine(bidder, 'grab', true);
+      reactTo(bidder, 'oppGrab');
+      beep(760, 0.12);
+    } else {
+      setBubble(bidder, '不抢');
+    }
+    render();
+  }
+
+  await sleep(300);
+  return lord;
+}
+
+/* humanGrabPrompt: 抢 / 不抢，返回 true / false / 'cancel' */
+function humanGrabPrompt(lordName, bidValue, isRegrab){
+  return new Promise(resolve=>{
+    const overlay = el('grabOverlay');
+    el('grabTitle').textContent = isRegrab ? '反抢地主' : '抢地主';
+    el('grabLead').innerHTML = isRegrab
+      ? `<b>${lordName}</b> 把地主抢走了。抢回来，倍数<b>再翻一倍</b>。<br />抢到之后当前倍数 ×${bidValue * Math.pow(2, state.grabCount + 1)}。`
+      : `<b>${lordName}</b> 叫了 ${bidValue} 分。抢过来你就是地主，拿 3 张底牌先出牌，<b>倍数翻倍</b>。<br />抢到之后当前倍数 ×${bidValue * Math.pow(2, state.grabCount + 1)}。`;
+    el('grabYes').textContent = isRegrab ? '反抢 ×2' : '抢 ×2';
+
+    function onClick(ev){
+      const btn = ev.target.closest('[data-grab]');
+      if(!btn) return;
+      cleanup();
+      resolve(btn.dataset.grab === '1');
+    }
+    function cleanup(){
+      overlay.classList.remove('show');
+      overlay.removeEventListener('click', onClick);
+      pendingResolve = null;
+    }
+    pendingResolve = (v)=>{ cleanup(); resolve(v); };
+    overlay.addEventListener('click', onClick);
+    overlay.classList.add('show');
+  });
 }
 
 /* 加倍阶段：地主定下之后、出牌之前。
@@ -1544,6 +1828,10 @@ async function doublingPhase(gen){
   state.phase = 'doubling';
   const lid = state.landlordId;
   const farmers = [0,1,2].filter(i=>i !== lid);
+
+  /* 明牌要排在农民加倍之前：农民看到地主的牌才好决定加不加倍，
+     这正是明牌的代价 —— 三倍收益换掉自己的隐蔽性。 */
+  if(!(await exposePhase(gen, lid))) return false;
 
   for(const f of farmers){
     state.turn = f;
@@ -1607,6 +1895,60 @@ async function doublingPhase(gen){
   render();
   await sleep(400);
   return gen === flowGen;
+}
+
+/* 明牌：只有地主能明，倍数 ×3，代价是把手牌亮给另外两家。
+   返回 false 表示流程被取消。 */
+async function exposePhase(gen, lid){
+  let want;
+  if(lid === 0){
+    setTableHint('要明牌吗？');
+    want = await humanExposePrompt();
+    if(gen !== flowGen || want === 'cancel') return false;
+  } else {
+    setBubble(lid, '想想…');
+    await sleep(Math.max(200, (state.aiThinkMs||CONFIG.aiThinkMs) * 0.5));
+    if(gen !== flowGen) return false;
+    want = AI.chooseExpose(state.players[lid].hand, lid);
+  }
+
+  if(want){
+    state.exposed = lid;
+    appendLog(`${state.players[lid].name} 明牌！倍数 ×${EXPOSE_MULT}，手牌对所有人公开。`);
+    setBubble(lid, '明牌');
+    if(lid !== 0) sayLine(lid, 'expose', true);
+    reactTo(lid, 'oppExpose');
+    beep(880, 0.16);
+    showToast(lid === 0 ? '你明牌了，倍数 ×3' : `${state.players[lid].name} 明牌了 · 点他的座位看牌`);
+  }
+  render();
+  await sleep(300);
+  return gen === flowGen;
+}
+
+/* humanExposePrompt: 明牌 / 不明牌，返回 true / false / 'cancel' */
+function humanExposePrompt(){
+  return new Promise(resolve=>{
+    const overlay = el('exposeOverlay');
+    el('exposeLead').innerHTML =
+      `明牌把你的手牌亮给两名农民，倍数直接 <b>×${EXPOSE_MULT}</b>。<br />` +
+      `他们会看着你的牌决定加不加倍，也会更针对你出牌。<br />` +
+      `当前倍数 ×${baseMultiplier()}，明牌后 ×${baseMultiplier() * EXPOSE_MULT}。`;
+    function onClick(ev){
+      const btn = ev.target.closest('[data-expose]');
+      if(!btn) return;
+      cleanup();
+      resolve(btn.dataset.expose === '1');
+    }
+    function cleanup(){
+      overlay.classList.remove('show');
+      overlay.removeEventListener('click', onClick);
+      pendingResolve = null;
+    }
+    pendingResolve = (v)=>{ cleanup(); resolve(v); };
+    overlay.addEventListener('click', onClick);
+    overlay.classList.add('show');
+  });
 }
 
 /* humanDoublePrompt: 加倍浮层，返回 1 / 2 / 'cancel' */
@@ -1723,12 +2065,18 @@ function doPlay(pid, cards, isAI=false){
     if(pid !== 0 || state.autoPlay) showToast(`${player.name} 放了${played.type === 'rocket' ? '火箭' : '炸弹'} · 倍数 ×${humanMultiplier()}`);
     /* 炸弹是最有戏的时刻，强制说话，不受话痨度和冷却限制 */
     sayLine(pid, played.type === 'rocket' ? 'rocket' : 'bomb', true);
+    reactTo(pid, 'oppBomb');          // 另外两家接一句（玩家放炸时也会被点评）
   } else {
     beep(600 + cards.length*20, 0.05);
   }
 
-  /* 报单：只剩一张时喊一声，这是斗地主里最需要被听见的信息 */
-  if(player.hand.length === 1) sayLine(pid, 'last1', true);
+  /* 报单：只剩一张时喊一声，这是斗地主里最需要被听见的信息。
+     别人报单，其余两家会提醒「拦住他」；同队的再应一声。 */
+  if(player.hand.length === 1){
+    sayLine(pid, 'last1', true);
+    reactTo(pid, 'oppLast1', 700);
+    teamEcho(pid, 'teamCall', 1600);
+  }
 
   saveState();
   render();
@@ -1821,7 +2169,9 @@ function settleRound(landlordWins){
   /* 公共倍数：叫分 × 炸弹 × 春天 × 地主反加倍。
      农民各自的加倍只作用在自己那一份上，所以地主是分别和两个农民结算。 */
   const lordD = state.doubles[lid];
-  const commonMult = Math.max(1, state.bidValue) * Math.pow(2, state.bombCount) * springMult * lordD;
+  const expose = (state.exposed == null) ? 1 : EXPOSE_MULT;
+  const commonMult = Math.max(1, state.bidValue) * Math.pow(2, state.bombCount + state.grabCount)
+                     * springMult * expose * lordD;
 
   const deltas = [0,0,0];
   const units = [0,0,0];
@@ -1851,6 +2201,8 @@ function settleRound(landlordWins){
     bombs: state.bombCount,
     spring, antiSpring, springMult,
     lordDouble: lordD,
+    grabs: state.grabCount,
+    exposed: state.exposed,
     doubles: state.doubles.slice(),
     commonMult, units, deltas,
     landlordId: lid, landlordWins,
@@ -1905,6 +2257,7 @@ function fmtDelta(n){ return (n > 0 ? '+' : '') + n; }
 async function startNewGame(){
   const gen = beginFlow();
   closeAllOverlays();
+  enforceBaseGate();      // 先定这局打得起多大，再发牌锁定 roundBase
   newDeal();
   appendLog(`本局对手：${state.players[1].name}（${personaOf(1).desc}）、${state.players[2].name}（${personaOf(2).desc}）。`);
   render();
@@ -2013,6 +2366,35 @@ function sayLine(pid, event, force=false){
     st.timer = null;
     paintBubble(pid, st.label, false);
   }, 1900);
+}
+
+/* reactTo: 某人做了件事，让「其他」AI 接一句。
+   这是台词系统里最出戏的部分 —— 只对自己的行为反应像自言自语，
+   会搭话才像三个人在打牌。
+   actorPid 是做事的人（可以是玩家 0），事件名见 PERSONAS[].lines。 */
+function reactTo(actorPid, event, delay=520){
+  for(const pid of [1,2]){
+    if(pid === actorPid) continue;
+    const persona = personaOf(pid);
+    if(!persona.lines[event]) continue;
+    /* 反应比主动发言更克制，否则每件事都两个人抢着说 */
+    if(Math.random() > persona.chatty * 0.55) continue;
+    setTimeout(()=>sayLine(pid, event, true), delay + Math.random() * 260);
+  }
+}
+
+/* 同队呼应：一个农民喊了，另一个农民接一句。地主没有队友，不参与。 */
+function teamEcho(callerPid, event, delay=1050){
+  const lid = state.landlordId;
+  if(lid == null) return;
+  for(const pid of [1,2]){
+    /* 只有农民之间才有「队友」可言：排除说话的人和地主 */
+    if(pid === callerPid || pid === lid) continue;
+    const persona = personaOf(pid);
+    if(!persona.lines[event]) continue;
+    if(Math.random() > persona.chatty * 0.6) continue;
+    setTimeout(()=>sayLine(pid, event, true), delay);
+  }
 }
 
 /* 换局/新局时把没说完的话清掉，免得串到下一局 */
@@ -2204,6 +2586,10 @@ function renderSeat(pid, seatId, nameId, countId, pointsId, avatarId){
   av.textContent = persona.label;
   av.title = `${persona.desc}：${persona.tip}`;
   seat.dataset.persona = state.personas[pid];
+  /* 明牌的 AI 座位可以点开看牌 —— 这是他为 ×3 付出的代价 */
+  const isExposed = (state.exposed === pid);
+  seat.classList.toggle('is-exposed', isExposed);
+  seat.title = isExposed ? '明牌中，点击查看他的手牌' : '';
 }
 
 function render(){
@@ -2235,6 +2621,7 @@ function render(){
   renderCounter();
   renderCounterCtl();
   renderOpponents();
+  renderBaseOptions();
   el('statLead').textContent =
     `第 ${state.round} 局 · 你胜 ${state.stats.wins} / ${state.stats.total} · 积分 ${state.points[0]}`;
   el('autoBtn').textContent = state.autoPlay ? '已开启' : '关闭';
@@ -2253,6 +2640,8 @@ function renderWallet(){
   mult.textContent = m > 0 ? `×${m}` : `底 ${state.roundBase}`;
   if(m > 0){
     const bits = [`叫分 ${state.bidValue}`];
+    if(state.grabCount) bits.push(`抢 ${state.grabCount} 次`);
+    if(state.exposed != null) bits.push(state.exposed === 0 ? '你明牌' : `${state.players[state.exposed].name}明牌`);
     if(state.bombCount) bits.push(`炸弹 ${state.bombCount}`);
     if(state.landlordId != null && state.doubles[state.landlordId] > 1) bits.push('地主加倍');
     if(state.landlordId !== 0 && state.doubles[0] > 1) bits.push('你加倍');
@@ -2293,6 +2682,33 @@ function renderCounter(){
     const cls = n === 0 ? ' zero' : (n === max ? ' many' : '');
     return `<div class="cc${cls}"><span class="r">${COUNTER_LABEL[r] || r}</span><span class="n">${n}</span></div>`;
   }).join('');
+}
+
+/* 明牌的地主：把他的手牌摊开给人看。
+   AI 明牌时这是玩家实打实的收益，所以做成随时可点开、且跟着出牌更新。 */
+function showExposedHand(){
+  const lid = state.exposed;
+  if(lid == null) return;
+  el('exposedHandTitle').textContent = `${state.players[lid].name} 的明牌（剩 ${state.players[lid].hand.length} 张）`;
+  const box = el('exposedHandCards');
+  box.innerHTML = '';
+  const hand = state.players[lid].hand.slice();
+  sortHandDesc(hand);
+  for(const c of hand) box.appendChild(cardDOM(c, true));
+  el('exposedHandOverlay').classList.add('show');
+}
+
+/* 底分选项：打不起的档位禁用并标出需要多少积分 */
+function renderBaseOptions(){
+  const sel = el('baseScore');
+  for(const opt of sel.options){
+    const b = Number(opt.value);
+    const need = baseRequirement(b);
+    const afford = state.points[0] >= need;
+    opt.disabled = !afford;
+    opt.textContent = afford ? `${b} 分` : `${b} 分（需 ${need}）`;
+  }
+  sel.value = String(state.base);
 }
 
 /* 菜单里的对手名片：名字 + 性格 + 这个性格的打法说明 */
@@ -2458,7 +2874,7 @@ function onHumanHint(){
 
 /* ---- 浮层 ---------------------------------------------------------------- */
 function closeAllOverlays(){
-  for(const id of ['bidOverlay','doubleOverlay','menuOverlay','resultOverlay']){
+  for(const id of ['bidOverlay','grabOverlay','exposeOverlay','exposedHandOverlay','doubleOverlay','menuOverlay','resultOverlay']){
     el(id).classList.remove('show');
   }
 }
@@ -2484,6 +2900,8 @@ function showResult(iWin, landlordWins, winner, settle){
     `<span class="term">底分 <b>${settle.base}</b></span>`,
     `<span class="term">叫分 <b>${settle.bid}</b></span>`
   ];
+  if(settle.grabs > 0) terms.push(`<span class="term">抢 ${settle.grabs} 次 <b>${Math.pow(2, settle.grabs)}</b></span>`);
+  if(settle.exposed != null) terms.push(`<span class="term">明牌 <b>${EXPOSE_MULT}</b></span>`);
   if(settle.bombs > 0) terms.push(`<span class="term">${settle.bombs} 炸 <b>${Math.pow(2, settle.bombs)}</b></span>`);
   if(settle.springMult > 1) terms.push(`<span class="term">${settle.spring ? '春天' : '反春天'} <b>2</b></span>`);
   if(settle.lordDouble > 1) terms.push(`<span class="term">地主加倍 <b>2</b></span>`);
@@ -2551,6 +2969,7 @@ function toggleAuto(){
   state.autoPlay = !state.autoPlay;
   el('autoBtn').textContent = state.autoPlay ? '已开启' : '关闭';
   showToast(state.autoPlay ? '托管已开启' : '托管已关闭');
+  if(state.autoPlay && state.phase === 'playing') reactTo(0, 'youAuto', 300);
   /* 托管开启时，如果正卡在等你操作，直接把回合交给 AI */
   if(state.autoPlay) resolvePlayerAction('auto');
 }
@@ -2570,7 +2989,7 @@ function bindEvents(){
   el('resultNew').addEventListener('click', ()=>{ startNewGame(); });
 
   /* 点浮层空白处关闭（叫分浮层除外，必须做出选择） */
-  for(const id of ['menuOverlay','resultOverlay']){
+  for(const id of ['menuOverlay','resultOverlay','exposedHandOverlay']){
     el(id).addEventListener('click', (ev)=>{ if(ev.target.id === id) ev.target.classList.remove('show'); });
   }
 
@@ -2586,15 +3005,26 @@ function bindEvents(){
     savePrefs();
   });
 
-  /* 底分改了立刻生效；本局已经在打就等下一局，避免中途改赌注 */
+  /* 底分改了下一局生效；打不起的档位在 renderBaseOptions 里已经禁用 */
   el('baseScore').addEventListener('change', (e)=>{
-    state.base = CONFIG.baseScore = Number(e.target.value);
+    const want = Number(e.target.value);
+    if(state.points[0] < baseRequirement(want)){
+      showToast(`打 ${want} 分底需要 ${baseRequirement(want)} 积分`);
+      e.target.value = String(state.base);
+      return;
+    }
+    state.base = CONFIG.baseScore = want;
     saveWallet();
     render();
     showToast(state.phase === 'playing' ? `底分 ${state.base}，下一局生效` : `底分改为 ${state.base}`);
   });
   el('resetPointsBtn').addEventListener('click', resetWallet);
   el('swapOppBtn').addEventListener('click', swapOpponents);
+  el('closeExposedHand').addEventListener('click', ()=> el('exposedHandOverlay').classList.remove('show'));
+  /* 点明牌的 AI 座位看他的牌 */
+  for(const [pid, seatId] of [[1,'seatLeft'],[2,'seatRight']]){
+    el(seatId).addEventListener('click', ()=>{ if(state.exposed === pid) showExposedHand(); });
+  }
 
   window.addEventListener('keydown', (e)=>{
     if(e.target.tagName === 'SELECT') return;
