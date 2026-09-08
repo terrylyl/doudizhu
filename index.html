@@ -172,6 +172,10 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
 @media (prefers-reduced-motion:reduce){ .seat .bubble.talk{animation:none} }
 
 /* 菜单里的对手列表 */
+.sheet .row.sfx-note{
+  display:block;padding-top:6px;border-top:0;
+  font-size:11.5px;line-height:1.55;color:var(--muted);
+}
 .opps{display:flex;flex-direction:column;gap:6px}
 .opps .opp{
   display:flex;align-items:center;gap:9px;
@@ -682,12 +686,15 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
       </select>
     </div>
     <div class="row">
-      <label for="soundToggle">音效</label>
-      <select id="soundToggle">
-        <option value="on" selected>开</option>
+      <label for="sfxVol">音效</label>
+      <select id="sfxVol">
         <option value="off">关</option>
+        <option value="low">低</option>
+        <option value="mid" selected>中</option>
+        <option value="high">高</option>
       </select>
     </div>
+    <div class="row sfx-note" id="sfxNote" hidden></div>
     <div class="row">
       <label>托管（自动替你出牌）</label>
       <button class="ghost" id="autoBtn">关闭</button>
@@ -762,7 +769,6 @@ const CONFIG = {
   aiDifficulty: 'medium',   // 'easy' | 'medium' | 'hard'
   aiThinkMs: 800,           // default AI thinking time (ms)
   enablePersistence: true,  // 是否保存牌局到 localStorage
-  enableSounds: true,       // 启用声音
   logLimit: 200,
   baseScore: 10,            // 底分（赌注档位），菜单里可改
   startPoints: 1000         // 每个座位的初始积分
@@ -837,7 +843,10 @@ let state = {
   unlocked: { counter:false },
 
   /* 两个 AI 座位的性格 key（见 PERSONAS）。跨局保持，菜单里可以换对手。 */
-  personas: [null, 'steady', 'sly']
+  personas: [null, 'steady', 'sly'],
+
+  /* 音效音量档位：off / low / mid / high */
+  sfxVolume: 'mid'
 };
 
 /* 本局的公共倍数：叫分 × 2^(炸弹+火箭) × 2^抢地主 × 明牌 × 地主反加倍。
@@ -1037,7 +1046,7 @@ function savePrefs(){
     localStorage.setItem(PREFS_KEY, JSON.stringify({
       difficulty: state.aiDifficulty,
       thinkMs: state.aiThinkMs,
-      sounds: CONFIG.enableSounds
+      sfxVolume: state.sfxVolume
     }));
   }catch(e){}
 }
@@ -1047,7 +1056,9 @@ function loadPrefs(){
     if(!s) return;
     if(s.difficulty){ state.aiDifficulty = CONFIG.aiDifficulty = s.difficulty; }
     if(s.thinkMs){ state.aiThinkMs = Number(s.thinkMs); }
-    if(typeof s.sounds === 'boolean'){ CONFIG.enableSounds = s.sounds; }
+    /* 旧版本存的是布尔开关，迁移成音量档位 */
+    if(typeof s.sounds === 'boolean') state.sfxVolume = s.sounds ? 'mid' : 'off';
+    if(s.sfxVolume && SFX_VOLUMES[s.sfxVolume] !== undefined) state.sfxVolume = s.sfxVolume;
   }catch(e){}
 }
 
@@ -1782,6 +1793,7 @@ function newDeal(){
     }
   }
   state.bottom = [state.deck.pop(), state.deck.pop(), state.deck.pop()];
+  sfx('deal');
   for(const p of state.players) sortHandDesc(p.hand);
   state.round++;
   saveState();
@@ -1814,6 +1826,7 @@ async function biddingPhase(gen){
       bid = AI.chooseBid(player.hand, currentMax, idx);
     }
 
+    if(bid > 0) sfx('bid');
     appendLog(bid > 0 ? `${player.name} 叫了 ${bid} 分` : `${player.name} 不叫`);
     setBubble(idx, bid > 0 ? `${bid} 分` : '不叫');
     if(idx !== 0) sayLine(idx, bid > 0 ? 'bid3' : 'bid0');
@@ -1850,7 +1863,7 @@ async function biddingPhase(gen){
   state.phase = 'playing';
   appendLog(`${state.landlord.name} 成为地主，拿到底牌 ${labels(state.bottom)}`);
   appendLog(`本局底分 ${state.roundBase}，起始倍数 ×${baseMultiplier()}。`);
-  beep(760, 0.09);
+  sfx('landlord');
   saveState();
   render();
   await sleep(500);
@@ -1888,7 +1901,7 @@ async function grabPhase(gen, bidder, bidValue){
       impact('抢 地 主', { sub:state.players[pid].name, color:'#5ec8ff' });
       if(pid !== 0) sayLine(pid, 'grab', true);
       reactTo(pid, 'oppGrab');
-      beep(720, 0.1);
+      sfx('grab');
     } else {
       setBubble(pid, '不抢');
     }
@@ -1919,7 +1932,7 @@ async function grabPhase(gen, bidder, bidValue){
       impact('反 抢', { sub:state.players[bidder].name, color:'#8f7bff', shake:true });
       if(bidder !== 0) sayLine(bidder, 'grab', true);
       reactTo(bidder, 'oppGrab');
-      beep(760, 0.12);
+      sfx('grab');
     } else {
       setBubble(bidder, '不抢');
     }
@@ -1989,7 +2002,7 @@ async function doublingPhase(gen){
       appendLog(`${state.players[f].name} 加倍！`);
       setBubble(f, '加倍');
       if(f !== 0) sayLine(f, 'double', true);
-      beep(700, 0.09);
+      sfx('double');
     } else {
       setBubble(f, '不加倍');
     }
@@ -2017,7 +2030,7 @@ async function doublingPhase(gen){
     appendLog(`${state.players[lid].name}（地主）反加倍！`);
     setBubble(lid, '反加倍');
     if(lid !== 0) sayLine(lid, anyFarmerDoubled ? 'counter' : 'double', true);
-    beep(760, 0.11);
+    sfx('double');
   } else {
     setBubble(lid, '不加倍');
   }
@@ -2055,7 +2068,7 @@ async function exposePhase(gen, lid){
     impact('明 牌', { sub:`×${EXPOSE_MULT}`, color:'#ffd45e', flash:true });
     if(lid !== 0) sayLine(lid, 'expose', true);
     reactTo(lid, 'oppExpose');
-    beep(880, 0.16);
+    sfx('expose');
     showToast(lid === 0 ? '你明牌了，倍数 ×3' : `${state.players[lid].name} 明牌了 · 点他的座位看牌`);
   }
   render();
@@ -2198,7 +2211,7 @@ function doPlay(pid, cards, isAI=false){
   if(isBomb){
     state.bombCount++;
     appendLog(`${played.type === 'rocket' ? '火箭' : '炸弹'}！倍数翻倍，当前 ×${humanMultiplier()}。`);
-    beep(180, 0.22, 'sawtooth');
+    sfx(played.type === 'rocket' ? 'rocket' : 'bomb');
     if(pid !== 0 || state.autoPlay) showToast(`${player.name} 放了${played.type === 'rocket' ? '火箭' : '炸弹'} · 倍数 ×${humanMultiplier()}`);
     /* 炸弹是最有戏的时刻，强制说话，不受话痨度和冷却限制 */
     sayLine(pid, played.type === 'rocket' ? 'rocket' : 'bomb', true);
@@ -2209,12 +2222,13 @@ function doPlay(pid, cards, isAI=false){
     }
     reactTo(pid, 'oppBomb');          // 另外两家接一句（玩家放炸时也会被点评）
   } else {
-    beep(600 + cards.length*20, 0.05);
+    sfx('play');
   }
 
   /* 报单：只剩一张时喊一声，这是斗地主里最需要被听见的信息。
      别人报单，其余两家会提醒「拦住他」；同队的再应一声。 */
   if(player.hand.length === 1){
+    sfx('last1');
     sayLine(pid, 'last1', true);
     reactTo(pid, 'oppLast1', 700);
     teamEcho(pid, 'teamCall', 1600);
@@ -2262,6 +2276,7 @@ async function playFlow(gen){
       if(!play){
         appendLog(`${player.name} 不出`);
         setBubble(pid, '不出');
+        sfx('pass');
         sayLine(pid, 'pass');
         state.passCount++;
         advanceTurnAfterPass(pid);
@@ -2385,12 +2400,13 @@ function finishRound(winner){
   /* 春天先炸一下，再是胜负 —— 两个特效叠在一起会互相盖掉 */
   if(settle && settle.springMult > 1){
     impact(settle.spring ? '春 天' : '反 春 天', { sub:'×2', color:'#7ff0b0', flash:true, shake:true });
+    sfx('spring');
     setTimeout(()=>impactResult(iWin, settle), 900);
   } else {
     impactResult(iWin, settle);
   }
 
-  beep(iWin ? 880 : 320, 0.18, iWin ? 'sine' : 'triangle');
+  sfx(iWin ? 'win' : 'lose');
   enablePlayerControls(false);
   if(settle){
     setTableHint(iWin ? `你赢了！${fmtDelta(settle.deltas[0])} 分` : `你输了 ${fmtDelta(settle.deltas[0])} 分`);
@@ -2797,6 +2813,7 @@ function render(){
   renderCounterCtl();
   renderOpponents();
   renderBaseOptions();
+  renderSfxNote();
   el('statLead').textContent =
     `第 ${state.round} 局 · 你胜 ${state.stats.wins} / ${state.stats.total} · 积分 ${state.points[0]}`;
   el('autoBtn').textContent = state.autoPlay ? '已开启' : '关闭';
@@ -2871,6 +2888,16 @@ function showExposedHand(){
   sortHandDesc(hand);
   for(const c of hand) box.appendChild(cardDOM(c, true));
   el('exposedHandOverlay').classList.add('show');
+}
+
+/* iOS 的物理静音键会静掉 Web Audio，绕不过去（除非抢占其他 app 的音频通道，
+   为了几声音效掐掉用户正在听的歌不值得）。这里只负责说清楚，免得被当成 bug。 */
+function renderSfxNote(){
+  const note = el('sfxNote');
+  if(!note) return;
+  const show = isIOS() && audioEnabled();
+  note.hidden = !show;
+  if(show) note.textContent = '手机侧边静音键拨到静音时听不到音效，这是 iOS 的限制。';
 }
 
 /* 底分选项：打不起的档位禁用并标出需要多少积分 */
@@ -3037,6 +3064,7 @@ function bumpMultChip(){
 function toggleCard(id){
   if(state.selectedIds.has(id)) state.selectedIds.delete(id);
   else state.selectedIds.add(id);
+  sfx('click', { throttle: 28 });     // 滑动多选时会连着响，节流短一点
   state.hintIds.clear();
   const node = handNodes.get(id);
   if(node){
@@ -3190,31 +3218,309 @@ function showResult(iWin, landlordWins, winner, settle){
 }
 
 /* =========================
-   Audio：WebAudio 合成音，不依赖外部文件。
-   移动端 AudioContext 必须在用户手势里创建/恢复，所以这里是懒创建。
+   Audio：离线预渲染的合成音效，不依赖任何外部文件。
+
+   做法：音频解锁那一刻，用 OfflineAudioContext 把每个音效**渲染成
+   AudioBuffer**，之后播放只是 BufferSource.start() —— 复杂音色（噪声 +
+   滤波扫频 + 多层失谐）只算一次，低端手机连着放炸弹也不会卡。
+
+   输出链固定为 主 Gain → 压缩器 → destination：主 Gain 就是音量旋钮，
+   压缩器负责把叠在一起的音压住，否则连炸 + 胜利音会削波爆响。
    ========================= */
+
+const SFX_VOLUMES = { off:0, low:0.28, mid:0.6, high:1.0 };
+
 let audioCtx = null;
-function unlockAudio(){
-  if(!CONFIG.enableSounds) return;
-  try{
-    if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    if(audioCtx.state === 'suspended') audioCtx.resume();
-  }catch(e){ audioCtx = null; }
+let masterGain = null;
+let sfxBuffers = Object.create(null);
+let sfxRendering = false;
+const sfxLastPlayed = Object.create(null);
+
+function audioEnabled(){ return SFX_VOLUMES[state.sfxVolume] > 0; }
+
+/* ---- 音色合成的小工具 ------------------------------------------------- */
+
+/* 白噪声源。dur 秒，接到 dest。 */
+function noiseSource(ctx, dur){
+  const n = Math.max(1, Math.ceil(dur * ctx.sampleRate));
+  const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for(let i=0;i<n;i++) d[i] = Math.random() * 2 - 1;
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  return src;
 }
-function beep(freq=440, dur=0.06, type='sine'){
-  if(!CONFIG.enableSounds || !audioCtx || audioCtx.state !== 'running') return;
+
+/* 指数衰减包络。Web Audio 的 exponentialRamp 不能到 0，所以收在 1e-4。 */
+function envGain(ctx, t0, peak, dur, attack=0.004){
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(Math.max(peak, 0.0002), t0 + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  return g;
+}
+
+/* 一个带包络的振荡器，可选频率扫描 */
+function tone(ctx, { type='sine', from=440, to=null, t0=0, dur=0.12, gain=0.3, detune=0 }){
+  const o = ctx.createOscillator();
+  o.type = type;
+  o.detune.value = detune;
+  o.frequency.setValueAtTime(from, t0);
+  if(to != null) o.frequency.exponentialRampToValueAtTime(Math.max(to, 1), t0 + dur);
+  const g = envGain(ctx, t0, gain, dur);
+  o.connect(g).connect(ctx.destination);
+  o.start(t0);
+  o.stop(t0 + dur + 0.02);
+  return o;
+}
+
+/* 一段过滤后的噪声：用来做纸张摩擦、爆炸的「气」 */
+function noiseHit(ctx, { t0=0, dur=0.1, gain=0.3, type='bandpass', freq=1200, freqTo=null, q=1 }){
+  const src = noiseSource(ctx, dur + 0.02);
+  const f = ctx.createBiquadFilter();
+  f.type = type;
+  f.Q.value = q;
+  f.frequency.setValueAtTime(freq, t0);
+  if(freqTo != null) f.frequency.exponentialRampToValueAtTime(Math.max(freqTo, 1), t0 + dur);
+  const g = envGain(ctx, t0, gain, dur);
+  src.connect(f).connect(g).connect(ctx.destination);
+  src.start(t0);
+  src.stop(t0 + dur + 0.02);
+}
+
+/* 琶音：一串音符依次响起 */
+function arp(ctx, notes, { t0=0, step=0.075, dur=0.18, gain=0.26, type='triangle', echo=0 }){
+  notes.forEach((f, i)=>{
+    tone(ctx, { type, from:f, t0: t0 + i*step, dur, gain });
+    /* 廉价的「混响」：把整串在稍后以更小音量再放一遍，够用且不费节点 */
+    if(echo > 0) tone(ctx, { type, from:f, t0: t0 + i*step + echo, dur: dur*1.2, gain: gain*0.32 });
+  });
+}
+
+/* ---- 音效表 ----------------------------------------------------------- */
+/* dur 是这个音效的总长度（渲染缓冲区的长度），build 里往 ctx.destination 接就行 */
+const SFX_SPECS = {
+  /* 选牌：几乎只是个 tick，因为滑动多选时会连着响 */
+  click: { dur:0.05, build:(c)=>{
+    noiseHit(c, { dur:0.014, gain:0.22, type:'highpass', freq:3200 });
+  }},
+
+  /* 出牌：纸张摩擦 + 一记木质短击 */
+  play: { dur:0.22, build:(c)=>{
+    noiseHit(c, { dur:0.09, gain:0.3, type:'bandpass', freq:1500, freqTo:420, q:0.8 });
+    tone(c, { type:'triangle', from:340, to:170, dur:0.07, gain:0.16 });
+  }},
+
+  /* 不出：明显比出牌闷、比出牌低 */
+  pass: { dur:0.2, build:(c)=>{
+    tone(c, { type:'sine', from:230, to:150, dur:0.13, gain:0.2 });
+    noiseHit(c, { dur:0.05, gain:0.08, type:'lowpass', freq:600 });
+  }},
+
+  /* 发牌：一串随机音高的短噪声，像一张张甩出去 */
+  deal: { dur:0.75, build:(c)=>{
+    for(let i=0;i<9;i++){
+      noiseHit(c, { t0: i*0.062, dur:0.05, gain:0.75,
+                    type:'bandpass', freq: 900 + Math.random()*900, freqTo:400, q:0.5 });
+    }
+  }},
+
+  bid:    { dur:0.45, build:(c)=> arp(c, [440,554,659], { step:0.06, dur:0.16, gain:0.22 }) },
+  grab:   { dur:0.5,  build:(c)=>{
+    arp(c, [523,659,784], { step:0.05, dur:0.18, gain:0.26, type:'square' });
+    noiseHit(c, { dur:0.05, gain:0.12, type:'highpass', freq:2400 });
+  }},
+  double: { dur:0.42, build:(c)=> arp(c, [392,523], { step:0.08, dur:0.2, gain:0.26 }) },
+
+  /* 明牌：清亮的铃 —— 基频加一个高八度五度，衰减长 */
+  expose: { dur:0.9, build:(c)=>{
+    tone(c, { type:'sine', from:880, dur:0.6, gain:0.26 });
+    tone(c, { type:'sine', from:1320, dur:0.45, gain:0.12 });
+    arp(c, [659,880,1046], { t0:0.05, step:0.07, dur:0.3, gain:0.16, echo:0.16 });
+  }},
+
+  /* 炸弹：低频下扫 + 噪声爆 + 一层锯齿撑住中低频 */
+  bomb: { dur:0.85, build:(c)=>{
+    tone(c, { type:'sine', from:130, to:38, dur:0.5, gain:0.75 });
+    tone(c, { type:'sawtooth', from:90, to:40, dur:0.32, gain:0.22 });
+    noiseHit(c, { dur:0.28, gain:0.5, type:'lowpass', freq:1600, freqTo:260, q:0.6 });
+    noiseHit(c, { dur:0.06, gain:0.34, type:'highpass', freq:2200 });
+  }},
+
+  /* 王炸：炸弹再厚一层，加失谐方波做金属感 */
+  rocket: { dur:1.2, build:(c)=>{
+    tone(c, { type:'sine', from:160, to:32, dur:0.75, gain:0.8 });
+    noiseHit(c, { dur:0.4, gain:0.5, type:'lowpass', freq:2000, freqTo:200, q:0.6 });
+    noiseHit(c, { dur:0.08, gain:0.36, type:'highpass', freq:2400 });
+    for(const d of [-14, 0, 15]){
+      tone(c, { type:'square', from:220, to:110, dur:0.55, gain:0.13, detune:d });
+    }
+    arp(c, [784,1046,1318], { t0:0.18, step:0.07, dur:0.32, gain:0.16, echo:0.14 });
+  }},
+
+  /* 报单：两声短促警示 */
+  last1: { dur:0.4, build:(c)=>{
+    tone(c, { type:'square', from:988, dur:0.09, gain:0.2 });
+    tone(c, { type:'square', from:988, t0:0.13, dur:0.11, gain:0.2 });
+  }},
+
+  spring: { dur:0.9, build:(c)=> arp(c, [523,587,659,784,880], { step:0.075, dur:0.3, gain:0.24, echo:0.15 }) },
+
+  win: { dur:1.3, build:(c)=>{
+    arp(c, [523,659,784,1046], { step:0.085, dur:0.42, gain:0.28, echo:0.17 });
+    tone(c, { type:'sine', from:1046, t0:0.34, dur:0.7, gain:0.14 });
+  }},
+
+  lose: { dur:1.0, build:(c)=>{
+    arp(c, [440,392,330], { step:0.11, dur:0.34, gain:0.24, type:'triangle' });
+    tone(c, { type:'sine', from:220, to:165, t0:0.2, dur:0.5, gain:0.18 });
+  }},
+
+  /* 定地主 */
+  landlord: { dur:0.6, build:(c)=>{
+    arp(c, [523,659,784], { step:0.07, dur:0.26, gain:0.26, echo:0.13 });
+  }}
+};
+
+/* ---- 渲染与播放 -------------------------------------------------------- */
+
+/* startRendering 在现代浏览器返回 Promise，老 Safari 只有 oncomplete 回调 */
+function renderOffline(ctx){
+  return new Promise((resolve, reject)=>{
+    let settled = false;
+    const done = (b)=>{ if(!settled){ settled = true; resolve(b); } };
+    ctx.oncomplete = (e)=> done(e.renderedBuffer);
+    let p;
+    try{ p = ctx.startRendering(); }catch(e){ reject(e); return; }
+    if(p && typeof p.then === 'function') p.then(done, reject);
+  });
+}
+
+/* 渲染出来的是浮点缓冲，多层叠加很容易超过 1.0 —— 直接播就是硬削波失真。
+   这里统一压到 0.9 以内。只压不抬：click 本来就该比炸弹轻，
+   全部归一化反而会把有意设计的响度差抹平。 */
+const SFX_CEILING = 0.9;
+function peakLimit(buf){
+  const d = buf.getChannelData(0);
+  let peak = 0;
+  for(let i=0;i<d.length;i++){ const a = Math.abs(d[i]); if(a > peak) peak = a; }
+  if(peak > SFX_CEILING){
+    const k = SFX_CEILING / peak;
+    for(let i=0;i<d.length;i++) d[i] *= k;
+  }
+  return buf;
+}
+
+/* 预渲染所有音效。必须用实时 context 的 sampleRate —— iOS 上可能是 48000
+   也可能是 44100，采样率不一致会被重采样，音高和长度都会跑偏。 */
+async function renderAllSfx(){
+  if(sfxRendering || !audioCtx) return;
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if(!OAC) return;                     // 没有离线渲染就静音，不影响游戏
+  sfxRendering = true;
+  const rate = audioCtx.sampleRate;
+  for(const [name, spec] of Object.entries(SFX_SPECS)){
+    if(sfxBuffers[name]) continue;
+    try{
+      const len = Math.max(1, Math.ceil(spec.dur * rate));
+      const oc = new OAC(1, len, rate);
+      spec.build(oc);
+      sfxBuffers[name] = peakLimit(await renderOffline(oc));
+    }catch(e){ /* 单个音效渲染失败就跳过它，其余照常 */ }
+  }
+  sfxRendering = false;
+}
+
+/* sfx: 播放一个音效。缓冲区还没渲染好就直接跳过 —— 顶多前一两声没响，
+   不会报错也不会卡住游戏。 */
+function sfx(name, { gain = 1, throttle = 45 } = {}){
+  if(!audioEnabled() || !audioCtx || audioCtx.state !== 'running') return;
+  const buf = sfxBuffers[name];
+  if(!buf) return;
+  /* 用墙钟而不是 audioCtx.currentTime：后者在 context 挂起时是**停走**的，
+     切后台几分钟再回来，第一次重复触发会被错误地当成「刚刚才响过」而吞掉。
+     节流本来就是按人感知的时间算的。 */
+  const now = (window.performance && performance.now) ? performance.now() : Date.now();
+  /* 同一个音效短时间内重复触发只响一次，避免叠加成噪音 */
+  if(sfxLastPlayed[name] && now - sfxLastPlayed[name] < throttle) return;
+  sfxLastPlayed[name] = now;
   try{
-    const o = audioCtx.createOscillator();
-    const g = audioCtx.createGain();
-    o.type = type; o.frequency.value = freq;
-    o.connect(g); g.connect(audioCtx.destination);
-    const t = audioCtx.currentTime;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.12, t + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.start(t);
-    o.stop(t + dur + 0.02);
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    if(gain === 1){
+      src.connect(masterGain);
+    } else {
+      const g = audioCtx.createGain();
+      g.gain.value = gain;
+      src.connect(g).connect(masterGain);
+    }
+    src.start();
   }catch(e){}
+}
+
+function applySfxVolume(){
+  if(masterGain) masterGain.gain.value = SFX_VOLUMES[state.sfxVolume] ?? SFX_VOLUMES.mid;
+}
+
+/* ---- 解锁 --------------------------------------------------------------
+   iOS 上 resume() 偶尔会在第一次手势里失败。以前用 {once:true} 只试一次，
+   失败就整局静音；现在每次交互都试，直到 context 真的 running 才摘监听。 */
+const UNLOCK_EVENTS = ['pointerdown', 'touchend', 'keydown'];
+
+function attachUnlock(){
+  for(const ev of UNLOCK_EVENTS) window.addEventListener(ev, unlockAudio, { passive:true });
+}
+function detachUnlock(){
+  for(const ev of UNLOCK_EVENTS) window.removeEventListener(ev, unlockAudio);
+}
+
+function unlockAudio(){
+  if(!audioEnabled()) return;
+  try{
+    if(!audioCtx){
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if(!AC) { detachUnlock(); return; }
+      audioCtx = new AC();
+      /* 固定输出链：主 Gain（音量）→ 压缩器（防削波）→ 输出 */
+      masterGain = audioCtx.createGain();
+      const comp = audioCtx.createDynamicsCompressor();
+      comp.threshold.value = -14;
+      comp.knee.value = 24;
+      comp.ratio.value = 8;
+      comp.attack.value = 0.003;
+      comp.release.value = 0.2;
+      masterGain.connect(comp).connect(audioCtx.destination);
+      applySfxVolume();
+    }
+    /* resume() 是异步的：同步读 state 往往还是 suspended，那样第一声就白丢了。
+       所以走 Promise，并且再挂一个 statechange 兜底。 */
+    const onReady = ()=>{
+      if(audioCtx && audioCtx.state === 'running'){
+        detachUnlock();
+        renderAllSfx();
+      }
+    };
+    if(audioCtx.state === 'suspended'){
+      const p = audioCtx.resume();
+      if(p && typeof p.then === 'function') p.then(onReady, ()=>{});
+      audioCtx.onstatechange = onReady;
+    }
+    onReady();
+  }catch(e){ audioCtx = null; masterGain = null; }
+}
+
+/* 切后台就挂起，省电，也避免音卡在半截 */
+function suspendAudio(){ try{ if(audioCtx && audioCtx.state === 'running') audioCtx.suspend(); }catch(e){} }
+function resumeAudio(){
+  if(!audioEnabled()) return;
+  try{ if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); }catch(e){}
+}
+
+/* iOS 的物理静音键会静掉 Web Audio，这不是 bug 也绕不过去（除非抢占其他
+   app 的音频通道）。检测到 iOS 就在设置里说明一句，免得用户以为坏了。 */
+function isIOS(){
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
 
 /* =========================
@@ -3230,7 +3536,11 @@ function toggleAuto(){
 }
 
 function bindEvents(){
-  window.addEventListener('pointerdown', unlockAudio, { once:true });
+  attachUnlock();
+  /* 切后台挂起音频，回前台恢复 */
+  document.addEventListener('visibilitychange', ()=>{
+    if(document.hidden) suspendAudio(); else resumeAudio();
+  });
 
   el('newGameBtn').addEventListener('click', ()=>{ startNewGame(); });
   el('playBtn').addEventListener('click', onHumanPlay);
@@ -3254,10 +3564,12 @@ function bindEvents(){
   el('aiSpeed').addEventListener('change', (e)=>{
     state.aiThinkMs = Number(e.target.value); savePrefs();
   });
-  el('soundToggle').addEventListener('change', (e)=>{
-    CONFIG.enableSounds = (e.target.value === 'on');
-    if(CONFIG.enableSounds) unlockAudio();
+  el('sfxVol').addEventListener('change', (e)=>{
+    state.sfxVolume = e.target.value;
+    applySfxVolume();
+    if(audioEnabled()){ attachUnlock(); unlockAudio(); }
     savePrefs();
+    renderSfxNote();
   });
 
   /* 底分改了下一局生效；打不起的档位在 renderBaseOptions 里已经禁用 */
@@ -3311,7 +3623,7 @@ function bindEvents(){
   state.roundBase = state.base;
   el('difficulty').value = state.aiDifficulty;
   el('aiSpeed').value = String(state.aiThinkMs);
-  el('soundToggle').value = CONFIG.enableSounds ? 'on' : 'off';
+  el('sfxVol').value = state.sfxVolume;
   el('baseScore').value = String(state.base);
   /* 存档里的底分如果不在选项里，select 会变成空白，回落到默认值 */
   if(!el('baseScore').value){
