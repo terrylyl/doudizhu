@@ -131,11 +131,17 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
 }
 .seat.right{flex-direction:row-reverse;text-align:right}
 .seat .avatar{
-  flex:0 0 auto;width:34px;height:34px;border-radius:11px;
+  flex:0 0 auto;width:38px;height:38px;border-radius:12px;
   display:grid;place-items:center;font-size:14px;font-weight:700;color:#08243f;
   background:linear-gradient(180deg,#cfe9ff,#8fbde4);
   border:1px solid rgba(255,255,255,.6);
+  overflow:hidden;
 }
+.seat .avatar svg{display:block;width:100%;height:100%}
+/* 轮到他时头像轻轻跳一下，比只描金边更像「该你了」 */
+.seat.is-turn .avatar{animation:avaBob 1.1s ease-in-out infinite}
+@keyframes avaBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.5px)}}
+@media (prefers-reduced-motion:reduce){ .seat.is-turn .avatar{animation:none} }
 .seat.is-landlord .avatar{background:linear-gradient(180deg,#ffe08a,#eda32a);box-shadow:0 0 0 2px rgba(255,212,107,.55)}
 .seat .who{min-width:0;flex:1}
 .seat .nm{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -399,6 +405,83 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
 .settle .who-row .bal{font-size:11.5px;color:var(--muted);white-space:nowrap;min-width:4.5em;text-align:right}
 .settle .who-row.me{background:rgba(255,212,107,.09)}
 
+/* --------------------------------------------------------------------------
+   动漫风特效层
+
+   全部是 position:fixed + pointer-events:none 的叠加层，不参与布局，
+   所以不会动到已经调好的手机比例。动画结束即从 DOM 移除。
+   -------------------------------------------------------------------------- */
+#fx{position:fixed;inset:0;z-index:70;pointer-events:none;overflow:hidden}
+
+/* 放射速度线：动漫里「这一下很重」的通用语法 */
+.fx-lines{
+  position:absolute;left:50%;top:44%;width:200vmax;height:200vmax;
+  transform:translate(-50%,-50%) scale(.3);
+  opacity:0;
+  background:repeating-conic-gradient(from 0deg at 50% 50%,
+    currentColor 0deg 1.3deg, transparent 1.3deg 5deg);
+  -webkit-mask-image:radial-gradient(closest-side, transparent 12%, #000 30%, #000 46%, transparent 62%);
+          mask-image:radial-gradient(closest-side, transparent 12%, #000 30%, #000 46%, transparent 62%);
+  animation:fxLines .62s cubic-bezier(.16,.9,.3,1) forwards;
+}
+@keyframes fxLines{
+  0%{opacity:0;transform:translate(-50%,-50%) scale(.3) rotate(0deg)}
+  22%{opacity:.95}
+  100%{opacity:0;transform:translate(-50%,-50%) scale(1.15) rotate(14deg)}
+}
+
+/* 冲击大字：粗体 + 多层描边 + 倾斜，弹出后回弹再消失 */
+.fx-word{
+  position:absolute;left:50%;top:44%;
+  transform:translate(-50%,-50%);
+  font-size:clamp(46px, 19vw, 108px);
+  font-weight:900;letter-spacing:2px;line-height:1;white-space:nowrap;
+  font-family:"Impact","Arial Black","Microsoft YaHei",sans-serif;
+  color:#fff;
+  -webkit-text-stroke:3px #06162e;
+  text-shadow:
+    0 0 10px currentColor,
+    4px 4px 0 rgba(0,0,0,.55),
+    0 0 34px currentColor;
+  animation:fxWord .78s cubic-bezier(.2,1.5,.35,1) forwards;
+}
+.fx-word .sub{display:block;margin-top:6px;font-size:.34em;letter-spacing:1px;-webkit-text-stroke:2px #06162e}
+@keyframes fxWord{
+  0%{opacity:0;transform:translate(-50%,-50%) scale(.35) rotate(-14deg)}
+  30%{opacity:1;transform:translate(-50%,-50%) scale(1.16) rotate(-6deg)}
+  46%{transform:translate(-50%,-50%) scale(1) rotate(-6deg)}
+  72%{opacity:1;transform:translate(-50%,-50%) scale(1.02) rotate(-6deg)}
+  100%{opacity:0;transform:translate(-50%,-50%) scale(1.1) rotate(-6deg)}
+}
+
+/* 闪白：炸弹落下那一瞬 */
+.fx-flash{position:absolute;inset:0;background:#fff;opacity:0;animation:fxFlash .34s ease-out forwards}
+@keyframes fxFlash{0%{opacity:.62}100%{opacity:0}}
+
+/* 震屏 */
+.shake{animation:shakeA .38s cubic-bezier(.36,.07,.19,.97)}
+@keyframes shakeA{
+  0%,100%{transform:translate(0,0)}
+  15%{transform:translate(-6px,3px)}
+  30%{transform:translate(5px,-4px)}
+  45%{transform:translate(-4px,-2px)}
+  60%{transform:translate(4px,3px)}
+  80%{transform:translate(-2px,1px)}
+}
+
+/* 出牌飞入：从出牌者的方向甩到桌面中央 */
+.table .played .card{animation:flyIn .3s cubic-bezier(.2,.9,.3,1.25) backwards}
+@keyframes flyIn{
+  0%{opacity:0;transform:translate(var(--fx-dx,0), var(--fx-dy,-40px)) scale(.72) rotate(var(--fx-rot,-8deg))}
+  100%{opacity:1;transform:translate(0,0) scale(1) rotate(0)}
+}
+
+@media (prefers-reduced-motion:reduce){
+  .fx-lines,.fx-word,.fx-flash{animation-duration:.01ms;animation-iteration-count:1}
+  .shake{animation:none}
+  .table .played .card{animation:none}
+}
+
 #toast{
   position:fixed;left:50%;bottom:calc(var(--sab) + 96px);z-index:60;
   transform:translateX(-50%) translateY(8px);
@@ -652,6 +735,7 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
   </div>
 </div>
 
+<div id="fx" aria-hidden="true"></div>
 <div id="toast" role="status"></div>
 
 <script>
@@ -1409,6 +1493,56 @@ const PERSONAS = {
     }
   }
 };
+/* 每种性格一张 Q 版头像。全部内联 SVG 手绘 —— 本仓库不引外部资源，
+   而且矢量在任何屏幕密度下都清楚。
+   表情就是性格：莽的怒目咧嘴、稳的眯眼含笑、阴的坏笑、咸的半死不活。 */
+const FACE = (()=>{
+  const skin = '#ffe0c2', line = '#2b1a10';
+  /* 统一的脸型 + 头发底，各性格只换五官 */
+  const head = `<path d="M8 19c0-6.6 5.4-11 12-11s12 4.4 12 11c0 7.4-5 12.4-12 12.4S8 26.4 8 19z" fill="${skin}" stroke="${line}" stroke-width="1.4"/>`;
+  const wrap = (hair, eyes, mouth, extra='') =>
+    `<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${head}${hair}${eyes}${mouth}${extra}</svg>`;
+
+  return {
+    /* 莽：冲天呆毛 + 怒目圆睁 + 咧嘴大笑 + 腮红 */
+    bold: wrap(
+      `<path d="M8.6 17c1-6.4 6-9.8 11.4-9.8S30.4 10.6 31.4 17c-2-3-5-4.2-7.4-3.4-1.6-2.6-4.6-3-6.6-1.4-1.8-1.6-4.6-1-5.6 1.2-1.4-.4-2.6.4-3.2 3.6z" fill="#8a3b1e" stroke="${line}" stroke-width="1.2" stroke-linejoin="round"/>
+       <path d="M20.4 7.4c.4-2.4 1.4-4 2.6-4.8-.2 1.8.2 3 1.2 4" fill="none" stroke="${line}" stroke-width="1.3" stroke-linecap="round"/>`,
+      `<path d="M12.6 17.2l4.2 1.6M27.4 17.2l-4.2 1.6" stroke="${line}" stroke-width="1.4" stroke-linecap="round"/>
+       <circle cx="15.4" cy="20.4" r="2.5" fill="#fff" stroke="${line}" stroke-width="1.1"/>
+       <circle cx="24.6" cy="20.4" r="2.5" fill="#fff" stroke="${line}" stroke-width="1.1"/>
+       <circle cx="15.6" cy="20.7" r="1.3" fill="${line}"/><circle cx="24.4" cy="20.7" r="1.3" fill="${line}"/>`,
+      `<path d="M15.4 25.4c1.6 2.4 7.6 2.4 9.2 0-1 3.2-8.2 3.2-9.2 0z" fill="#a8322f" stroke="${line}" stroke-width="1.2" stroke-linejoin="round"/>`,
+      `<ellipse cx="11.6" cy="23.4" rx="2" ry="1.2" fill="#ff8f7a" opacity=".72"/>
+       <ellipse cx="28.4" cy="23.4" rx="2" ry="1.2" fill="#ff8f7a" opacity=".72"/>`
+    ),
+    /* 稳：整齐分头 + 眯眼含笑 + 平和微笑 */
+    steady: wrap(
+      `<path d="M8.4 18.4C9 11.4 13.8 7.6 20 7.6s11 3.8 11.6 10.8c-1.4-4-4-6-7.2-6.6-3.2-.6-6 .4-8 2.2-1.6 1.4-2.6 3-3 4.4-1.6-1-3.4-.8-5 0z" fill="#3a3a3a" stroke="${line}" stroke-width="1.2" stroke-linejoin="round"/>`,
+      `<path d="M12.8 20.6c1.2-1.8 4-1.8 5.2 0M22 20.6c1.2-1.8 4-1.8 5.2 0" fill="none" stroke="${line}" stroke-width="1.5" stroke-linecap="round"/>`,
+      `<path d="M17 26c1.6 1.4 4.4 1.4 6 0" fill="none" stroke="${line}" stroke-width="1.4" stroke-linecap="round"/>`
+    ),
+    /* 阴：低垂刘海 + 眯成缝的眼 + 单边上扬的坏笑 */
+    sly: wrap(
+      `<path d="M8.2 19.6C8.2 11.8 13.4 7.4 20 7.4s11.8 4.4 11.8 12.2c-.6-2.6-1.8-4.4-3.4-5.6-2.6 1.8-6 2.6-9.4 2.2-2.8-.4-5-1.2-6.4-2.4-1.4 1.2-2.6 3.2-3.4 5.8z" fill="#241f2b" stroke="${line}" stroke-width="1.2" stroke-linejoin="round"/>`,
+      /* 眼睛朝下弯（和「稳」的上弯笑眼相反），读起来才是眯着算计而不是和善 */
+      `<path d="M12.4 19.8c1.5 1.5 4.3 1.5 5.8 .2M21.8 20c1.5-1.3 4.3-1.3 5.8-.2" fill="none" stroke="${line}" stroke-width="1.7" stroke-linecap="round"/>
+       <path d="M12.2 17.8c1.8-.8 4.2-.6 5.8 .4M27.8 17.8c-1.8-.8-4.2-.6-5.8 .4" fill="none" stroke="${line}" stroke-width="1.1" stroke-linecap="round" opacity=".85"/>`,
+      /* 单边上扬的坏笑 */
+      `<path d="M15.6 25.8c2.6 2.2 6 1.4 7.8-2" fill="none" stroke="${line}" stroke-width="1.5" stroke-linecap="round"/>`,
+      `<path d="M9.4 24.6c.8 1 .8 2 0 3" fill="none" stroke="${line}" stroke-width="1" opacity=".5" stroke-linecap="round"/>`
+    ),
+    /* 咸：塌头发 + 半闭眼 + 小圆嘴 + 一滴汗 */
+    chill: wrap(
+      `<path d="M8.6 19.8C8.6 12.2 13.6 7.8 20 7.8s11.4 4.4 11.4 12c-1.2-3.6-3-5.8-5.4-6.6-2 1.4-4.4 2-6.8 1.8-2.2-.2-4-.8-5.2-1.8-2.4 1-4.2 3.2-5.4 6.6z" fill="#5b4a3a" stroke="${line}" stroke-width="1.2" stroke-linejoin="round"/>`,
+      `<path d="M12.8 20.2h5.2M22 20.2h5.2" stroke="${line}" stroke-width="1.6" stroke-linecap="round"/>
+       <path d="M13.4 21.8c1 1 3.6 1 4.6 0M22.6 21.8c1 1 3.6 1 4.6 0" fill="none" stroke="${line}" stroke-width="1" stroke-linecap="round" opacity=".55"/>`,
+      `<ellipse cx="20" cy="26.4" rx="1.7" ry="2" fill="#a8322f" stroke="${line}" stroke-width="1.1"/>`,
+      `<path d="M30.4 15.4c1.6 2.4 2.2 3.6 2.2 4.6a2.2 2.2 0 1 1-4.4 0c0-1 .6-2.2 2.2-4.6z" fill="#8fd4ff" stroke="${line}" stroke-width="1" opacity=".92"/>`
+    )
+  };
+})();
+
 const PERSONA_KEYS = Object.keys(PERSONAS);
 function personaOf(pid){ return PERSONAS[state.personas[pid]] || PERSONAS.steady; }
 
@@ -1751,6 +1885,7 @@ async function grabPhase(gen, bidder, bidValue){
       lord = pid;
       appendLog(`${state.players[pid].name} 抢地主！倍数 ×2，当前 ×${bidValue * Math.pow(2, state.grabCount)}。`);
       setBubble(pid, '抢地主');
+      impact('抢 地 主', { sub:state.players[pid].name, color:'#5ec8ff' });
       if(pid !== 0) sayLine(pid, 'grab', true);
       reactTo(pid, 'oppGrab');
       beep(720, 0.1);
@@ -1781,6 +1916,7 @@ async function grabPhase(gen, bidder, bidValue){
       lord = bidder;
       appendLog(`${state.players[bidder].name} 反抢地主！倍数再翻倍，当前 ×${bidValue * Math.pow(2, state.grabCount)}。`);
       setBubble(bidder, '反抢');
+      impact('反 抢', { sub:state.players[bidder].name, color:'#8f7bff', shake:true });
       if(bidder !== 0) sayLine(bidder, 'grab', true);
       reactTo(bidder, 'oppGrab');
       beep(760, 0.12);
@@ -1916,6 +2052,7 @@ async function exposePhase(gen, lid){
     state.exposed = lid;
     appendLog(`${state.players[lid].name} 明牌！倍数 ×${EXPOSE_MULT}，手牌对所有人公开。`);
     setBubble(lid, '明牌');
+    impact('明 牌', { sub:`×${EXPOSE_MULT}`, color:'#ffd45e', flash:true });
     if(lid !== 0) sayLine(lid, 'expose', true);
     reactTo(lid, 'oppExpose');
     beep(880, 0.16);
@@ -2065,6 +2202,11 @@ function doPlay(pid, cards, isAI=false){
     if(pid !== 0 || state.autoPlay) showToast(`${player.name} 放了${played.type === 'rocket' ? '火箭' : '炸弹'} · 倍数 ×${humanMultiplier()}`);
     /* 炸弹是最有戏的时刻，强制说话，不受话痨度和冷却限制 */
     sayLine(pid, played.type === 'rocket' ? 'rocket' : 'bomb', true);
+    if(played.type === 'rocket'){
+      impact('王 炸', { sub:`×${humanMultiplier()}`, color:'#ffd45e', flash:true, shake:true });
+    } else {
+      impact('炸 弹', { sub:`×${humanMultiplier()}`, color:'#ff5a3c', flash:true, shake:true });
+    }
     reactTo(pid, 'oppBomb');          // 另外两家接一句（玩家放炸时也会被点评）
   } else {
     beep(600 + cards.length*20, 0.05);
@@ -2080,6 +2222,7 @@ function doPlay(pid, cards, isAI=false){
 
   saveState();
   render();
+  animatePlayedFrom(pid);
   if(isBomb) bumpMultChip();
   return true;
 }
@@ -2239,6 +2382,14 @@ function finishRound(winner){
     sayLine(pid, sameSideAsWinner ? 'win' : 'lose', true);
   }
 
+  /* 春天先炸一下，再是胜负 —— 两个特效叠在一起会互相盖掉 */
+  if(settle && settle.springMult > 1){
+    impact(settle.spring ? '春 天' : '反 春 天', { sub:'×2', color:'#7ff0b0', flash:true, shake:true });
+    setTimeout(()=>impactResult(iWin, settle), 900);
+  } else {
+    impactResult(iWin, settle);
+  }
+
   beep(iWin ? 880 : 320, 0.18, iWin ? 'sine' : 'triangle');
   enablePlayerControls(false);
   if(settle){
@@ -2248,10 +2399,29 @@ function finishRound(winner){
   }
   saveState();
   render();
-  showResult(iWin, landlordWins, winner, settle);
+
+  /* 让胜负大字先演完再弹结算面板，否则面板会把特效整个盖住。
+     期间玩家可能点了「新局」，所以用 gen 守一下，避免弹出上一局的结算。 */
+  const gen = flowGen;
+  const wait = reducedMotion() ? 0 : ((settle && settle.springMult > 1) ? 1750 : 850);
+  if(wait === 0){
+    showResult(iWin, landlordWins, winner, settle);
+  } else {
+    setTimeout(()=>{
+      if(gen !== flowGen || state.phase !== 'over') return;
+      showResult(iWin, landlordWins, winner, settle);
+    }, wait);
+  }
 }
 
 function fmtDelta(n){ return (n > 0 ? '+' : '') + n; }
+
+/* 胜负大字。结算被跳过时不编造分数。 */
+function impactResult(iWin, settle){
+  const sub = settle ? `${fmtDelta(settle.deltas[0])} 分` : '';
+  if(iWin) impact('胜 利', { sub, color:'#ffd45e', flash:true });
+  else impact('败 北', { sub, color:'#7aa4d8' });
+}
 
 /* 开一局新的 */
 async function startNewGame(){
@@ -2583,7 +2753,12 @@ function renderSeat(pid, seatId, nameId, countId, pointsId, avatarId){
   /* 头像里放性格字，悬停/长按能看到这个性格是什么打法 */
   const persona = personaOf(pid);
   const av = el(avatarId);
-  av.textContent = persona.label;
+  const faceKey = state.personas[pid];
+  /* 只在性格变了才重画，避免每次 render 都重建 SVG */
+  if(av.dataset.face !== faceKey){
+    av.innerHTML = FACE[faceKey] || persona.label;
+    av.dataset.face = faceKey;
+  }
   av.title = `${persona.desc}：${persona.tip}`;
   seat.dataset.persona = state.personas[pid];
   /* 明牌的 AI 座位可以点开看牌 —— 这是他为 ×3 付出的代价 */
@@ -2766,6 +2941,86 @@ function unlockCounter(){
   appendLog(`花 ${COUNTER_PRICE} 分解锁了记牌器。`);
   render();
   showToast('记牌器已解锁');
+}
+
+/* --------------------------------------------------------------------------
+   动漫风冲击特效
+
+   impact(word, opts) 往 #fx 里丢一组「速度线 + 大字（+闪白）」，
+   动画跑完自己删掉。全程 pointer-events:none，不挡操作也不动布局。
+   -------------------------------------------------------------------------- */
+/* 实时读，而不是加载时取一次快照 —— 用户中途在系统里打开「减少动效」也能立刻生效 */
+const RM_QUERY = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+function reducedMotion(){ return !!(RM_QUERY && RM_QUERY.matches); }
+
+/* 加一个特效节点：动画结束就删。
+   但页面切到后台时 CSS 动画会暂停，animationend 永远不来 —— 手机上一切
+   后台就会在这里漏节点，所以再挂一个定时器兜底，谁先到算谁的。 */
+function addFxNode(layer, node, ttl){
+  layer.appendChild(node);
+  let done = false;
+  const kill = ()=>{ if(done) return; done = true; node.remove(); };
+  node.addEventListener('animationend', kill, { once:true });
+  setTimeout(kill, ttl);
+}
+
+function impact(word, { sub='', color='#ff5a3c', flash=false, shake=false } = {}){
+  const layer = el('fx');
+  if(!layer) return;
+  if(reducedMotion()){
+    /* 关掉动效的用户仍然需要知道发生了什么，退回文字提示 */
+    showToast(sub ? `${word} · ${sub}` : word);
+    return;
+  }
+
+  /* 上一个还没散就来了下一个，两层字叠在一起谁也看不清，直接清掉 */
+  layer.innerHTML = '';
+
+  if(flash){
+    const f = document.createElement('div');
+    f.className = 'fx-flash';
+    addFxNode(layer, f, 800);
+  }
+
+  const lines = document.createElement('div');
+  lines.className = 'fx-lines';
+  lines.style.color = color;
+  addFxNode(layer, lines, 1200);
+
+  const w = document.createElement('div');
+  w.className = 'fx-word';
+  w.style.color = color;
+  w.innerHTML = sub ? `${word}<span class="sub">${sub}</span>` : word;
+  addFxNode(layer, w, 1400);
+
+  if(shake) shakeScreen();
+}
+
+function shakeScreen(){
+  if(reducedMotion()) return;
+  const app = document.querySelector('.app');
+  if(!app) return;
+  app.classList.remove('shake');
+  void app.offsetWidth;          // 强制重排，连续两次才会重播
+  app.classList.add('shake');
+  app.addEventListener('animationend', ()=>app.classList.remove('shake'), { once:true });
+}
+
+/* 出牌飞入：按出牌者的座位方向给一个起始偏移，牌像是从他那边甩出来的 */
+function animatePlayedFrom(pid){
+  if(reducedMotion()) return;
+  const box = el('playedCards');
+  if(!box) return;
+  const dx = (pid === 1) ? '-46px' : (pid === 2) ? '46px' : '0px';
+  const dy = (pid === 0) ? '54px' : '-34px';     // 你在下方，两个 AI 在上方
+  const rot = (pid === 1) ? '-10deg' : (pid === 2) ? '10deg' : '4deg';
+  const cards = box.querySelectorAll('.card');
+  cards.forEach((c, i)=>{
+    c.style.setProperty('--fx-dx', dx);
+    c.style.setProperty('--fx-dy', dy);
+    c.style.setProperty('--fx-rot', rot);
+    c.style.animationDelay = (i * 26) + 'ms';    // 一张张甩出来，比整叠瞬移有手感
+  });
 }
 
 /* 炸弹翻倍时让倍数 chip 闪一下 */
