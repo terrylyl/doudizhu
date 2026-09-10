@@ -176,6 +176,44 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
   display:block;padding-top:6px;border-top:0;
   font-size:11.5px;line-height:1.55;color:var(--muted);
 }
+/* 段位、战绩、成就 */
+.tier-label{color:var(--gold);margin-left:4px}
+.rec-tier{
+  display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;
+  margin:4px 0 10px;padding:10px 12px;
+  border:1px solid rgba(255,212,107,.4);border-radius:12px;background:rgba(255,212,107,.08);
+}
+.rec-tier .tn{font-size:20px;font-weight:800;color:var(--gold)}
+.rec-tier .tp{font-size:12px;color:var(--muted)}
+.rec-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.rec-grid .rc{
+  display:flex;justify-content:space-between;align-items:baseline;gap:6px;
+  padding:7px 10px;border-radius:10px;background:rgba(0,0,0,.22);font-size:12.5px;
+}
+.rec-grid .rc .k{color:var(--muted);white-space:nowrap}
+.rec-grid .rc .v{font-weight:700;white-space:nowrap}
+.rec-h{margin:14px 0 6px;font-size:13.5px}
+.rec-empty{margin:0;font-size:12.5px;color:var(--muted)}
+.rec-vs .vr{display:flex;align-items:center;gap:8px;padding:6px 2px;font-size:13px;border-top:1px solid rgba(255,255,255,.07)}
+.rec-vs .vr:first-child{border-top:0}
+.rec-vs .tag{
+  flex:0 0 auto;width:22px;height:22px;border-radius:7px;display:grid;place-items:center;
+  font-size:11.5px;font-weight:700;color:#08243f;background:linear-gradient(180deg,#cfe9ff,#8fbde4);
+}
+.rec-vs .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rec-vs .g{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.rec-vs .net{min-width:4.5em;text-align:right;font-weight:700;white-space:nowrap}
+.rec-vs .net.up{color:#7ff0b0}
+.rec-vs .net.down{color:#ff9a9a}
+.rec-ach{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.rec-ach .ach{padding:7px 9px;border:1px dashed rgba(255,255,255,.18);border-radius:10px;opacity:.5}
+.rec-ach .ach .an{display:block;font-size:12.5px;font-weight:700}
+.rec-ach .ach .ad{display:block;margin-top:2px;font-size:11px;line-height:1.4;color:var(--muted)}
+.rec-ach .ach.done{opacity:1;border-style:solid;border-color:rgba(255,212,107,.55);background:rgba(255,212,107,.1)}
+.rec-ach .ach.done .an{color:var(--gold)}
+.result-line .res-tier.up b{color:#7ff0b0}
+.result-line .res-tier.down b{color:#ff9a9a}
+
 .opps{display:flex;flex-direction:column;gap:6px}
 .opps .opp{
   display:flex;align-items:center;gap:9px;
@@ -647,6 +685,11 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
     <p class="lead" id="statLead">局数 0 · 你胜 0 / 0</p>
 
     <div class="row">
+      <label>段位 <b class="tier-label" id="tierLabel">白银</b></label>
+      <button class="ghost" id="recordBtn">战绩与成就</button>
+    </div>
+
+    <div class="row">
       <label for="baseScore">底分（赌注）</label>
       <select id="baseScore">
         <option value="1">1 分</option>
@@ -738,6 +781,17 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
     <div class="foot">
       <button class="ghost" id="resultClose">看牌桌</button>
       <button class="primary" id="resultNew">再来一局</button>
+    </div>
+  </div>
+</div>
+
+<!-- 战绩与成就 -->
+<div class="overlay" id="recordOverlay">
+  <div class="sheet">
+    <h2>战绩与成就</h2>
+    <div id="recordBody"></div>
+    <div class="foot">
+      <button class="primary" id="closeRecord">关闭</button>
     </div>
   </div>
 </div>
@@ -846,7 +900,13 @@ let state = {
   personas: [null, 'steady', 'sly'],
 
   /* 音效音量档位：off / low / mid / high */
-  sfxVolume: 'mid'
+  sfxVolume: 'mid',
+
+  /* 段位（按当前积分定）、战绩、成就：跟钱包一起跨局保存 */
+  tierKey: null,
+  record: freshRecord(),
+  achievements: {},      // { 成就 id: 达成时间戳 }
+  myBombs: 0             // 本局我打出的炸弹 + 王炸数，成就「双响炮」用
 };
 
 /* 本局的公共倍数：叫分 × 2^(炸弹+火箭) × 2^抢地主 × 明牌 × 地主反加倍。
@@ -897,6 +957,7 @@ function saveState(){
       doubles: state.doubles,
       grabCount: state.grabCount,
       exposed: state.exposed,
+      myBombs: state.myBombs,
       logLines: state.logLines.slice(0, 40)
     }));
   }catch(e){ /* 隐私模式 / 存储写满：忽略，游戏照常进行 */ }
@@ -934,6 +995,7 @@ function loadState(){
     state.doubles = (Array.isArray(s.doubles) && s.doubles.length === 3) ? s.doubles : [1,1,1];
     state.grabCount = s.grabCount || 0;
     state.exposed = (typeof s.exposed === 'number') ? s.exposed : null;
+    state.myBombs = s.myBombs || 0;
     state.logLines = Array.isArray(s.logLines) ? s.logLines : [];
     return true;
   }catch(e){ return false; }
@@ -953,7 +1015,10 @@ function saveWallet(){
       unlocked: state.unlocked, counterOn: state.counterOn,
       /* 对手跟着钱包一起存：积分是记在这两位身上的 */
       personas: state.personas,
-      names: [state.players[1].name, state.players[2].name]
+      names: [state.players[1].name, state.players[2].name],
+      tierKey: state.tierKey,
+      record: state.record,
+      achievements: state.achievements
     }));
   }catch(e){}
 }
@@ -977,12 +1042,23 @@ function loadWallet(){
         state.players[2].name = s.names[1];
         gotOpponents = true;
       }
+      if(s.record && typeof s.record === 'object'){
+        state.record = Object.assign(freshRecord(), s.record);
+        if(!s.record.vs || typeof s.record.vs !== 'object') state.record.vs = {};
+      }
+      if(s.achievements && typeof s.achievements === 'object') state.achievements = s.achievements;
+      if(typeof s.tierKey === 'string' && TIERS.some(t=>t.key === s.tierKey)) state.tierKey = s.tierKey;
     }
   }catch(e){ /* 存档坏了就当没有 */ }
   /* 第一次进来、或存档里没有可用的对手数据。
      分配完立刻落盘，否则下次打开又换一批人，「赢了疯狗 300 分」就成了空话。 */
   if(!gotOpponents){
     assignOpponents();
+    saveWallet();
+  }
+  /* 老存档没有段位：按当前积分直接落定，不因为这次升级就把对手换掉 */
+  if(!state.tierKey){
+    state.tierKey = tierOf(state.points[0]).key;
     saveWallet();
   }
 }
@@ -1012,6 +1088,7 @@ function enforceBaseGate(){
   if(state.points[0] < baseRequirement(BASE_OPTIONS[0])){
     /* 连 1 分底都打不起 —— 破产，补到救济线并记一笔 */
     state.stats.busts = (state.stats.busts || 0) + 1;
+    state.record.busts++;
     state.points[0] = RELIEF_POINTS;
     appendLog(`你输光了，补足 ${RELIEF_POINTS} 分继续（第 ${state.stats.busts} 次）。`);
     showToast(`破产！补足 ${RELIEF_POINTS} 分`);
@@ -1031,6 +1108,109 @@ function enforceBaseGate(){
     if(sel) sel.value = String(state.base);
   }
   return changed;
+}
+
+/* =========================
+   段位、战绩、成就
+
+   段位按当前积分定，输了会掉段。段位决定对手池 —— 低段遇到佛系和莽夫，
+   高段遇到阴牌手；AI 难度仍由设置里手动选。段位变化在下一局开局时生效
+   （结算面板上还是这局的两位对手，当场换人会对不上）。
+   成就是纯徽章，不发积分。
+   ========================= */
+const TIERS = [
+  { key:'bronze',  name:'青铜', min:-Infinity, pool:['chill','bold'] },
+  { key:'silver',  name:'白银', min:500,       pool:['bold','steady','chill'] },
+  { key:'gold',    name:'黄金', min:1500,      pool:['steady','sly','bold'] },
+  { key:'diamond', name:'钻石', min:3000,      pool:['sly','steady'] }
+];
+function tierOf(points){
+  let t = TIERS[0];
+  for(const x of TIERS) if(points >= x.min) t = x;
+  return t;
+}
+
+/* 开新局时调用：段位变了就换一批该段位的对手 */
+function checkTierChange(){
+  const t = tierOf(state.points[0]);
+  if(t.key === state.tierKey) return false;
+  const prev = TIERS.findIndex(x=>x.key === state.tierKey);
+  const up = TIERS.indexOf(t) > prev;
+  state.tierKey = t.key;
+  assignOpponents();
+  saveWallet();
+  appendLog(`${up ? '升入' : '降到'}${t.name}段位，新对手：${state.players[1].name}（${personaOf(1).desc}）、${state.players[2].name}（${personaOf(2).desc}）。`);
+  showToast(`${up ? '升入' : '降到'}${t.name} · 换了一批对手`);
+  return true;
+}
+
+function freshRecord(){
+  return {
+    games:0, wins:0, lordGames:0, lordWins:0,
+    bestWin:0, worstLoss:0, streak:0, bestStreak:0,
+    springs:0, bombs:0, busts:0,
+    peak: CONFIG.startPoints,
+    vs: {}                /* { 对手名: { persona, net, games } }，net 是你对他的累计输赢 */
+  };
+}
+
+const ACHIEVEMENTS = [
+  { id:'first_win',   name:'初出茅庐',   desc:'赢下第一局',                 test:c=>c.iWin },
+  { id:'lord_win',    name:'坐稳江山',   desc:'当地主赢一局',               test:c=>c.iWin && c.iAmLandlord },
+  { id:'spring',      name:'春风得意',   desc:'当地主打出春天',             test:c=>c.iWin && !!c.settle && c.settle.spring },
+  { id:'anti_spring', name:'绝地反击',   desc:'当农民打出反春天',           test:c=>c.iWin && !!c.settle && c.settle.antiSpring },
+  { id:'double_bomb', name:'双响炮',     desc:'一局里自己打出两个炸弹或王炸', test:()=>state.myBombs >= 2 },
+  { id:'rocket_end',  name:'王炸收官',   desc:'用王炸打出最后一手',         test:c=>c.winner.id === 0 && !!state.lastPlay && detectHandType(state.lastPlay).type === 'rocket' },
+  { id:'expose_win',  name:'亮牌通杀',   desc:'明牌当地主并获胜',           test:c=>c.iWin && state.exposed === 0 },
+  { id:'grab_win',    name:'抢来的江山', desc:'抢到地主并获胜',             test:c=>c.iWin && c.iAmLandlord && state.grabCount > 0 },
+  { id:'big_win',     name:'一把翻身',   desc:'单局赢下 1000 分以上',       test:c=>!!c.settle && c.settle.deltas[0] >= 1000 },
+  { id:'streak5',     name:'五连胜',     desc:'连续赢下 5 局',               test:()=>state.record.streak >= 5 },
+  { id:'diamond',     name:'登峰造极',   desc:'升到钻石段位',               test:()=>tierOf(state.points[0]).key === 'diamond' },
+  { id:'comeback',    name:'东山再起',   desc:'破产之后把积分打回 1000',     test:()=>state.record.busts > 0 && state.points[0] >= 1000 }
+];
+
+function checkAchievements(ctx){
+  const fresh = [];
+  for(const a of ACHIEVEMENTS){
+    if(state.achievements[a.id]) continue;
+    let ok = false;
+    try{ ok = !!a.test(ctx); }catch(e){}
+    if(ok){ state.achievements[a.id] = Date.now(); fresh.push(a); }
+  }
+  return fresh;
+}
+
+/* 一局结束时更新战绩并判定成就，返回本局新解锁的成就 */
+function updateRecord(iWin, iAmLandlord, winner, settle){
+  const r = state.record;
+  r.games++;
+  if(iWin) r.wins++;
+  if(iAmLandlord){ r.lordGames++; if(iWin) r.lordWins++; }
+  r.streak = iWin ? r.streak + 1 : 0;
+  r.bestStreak = Math.max(r.bestStreak, r.streak);
+  r.bombs += state.myBombs;
+
+  if(settle){
+    const d = settle.deltas[0];
+    r.bestWin = Math.max(r.bestWin, d);
+    r.worstLoss = Math.min(r.worstLoss, d);
+    if(iWin && settle.springMult > 1) r.springs++;   // 春天或反春天，只算打出来的那一方
+    const lid = settle.landlordId;
+    for(const pid of [1,2]){
+      const name = state.players[pid].name;
+      const v = r.vs[name] || (r.vs[name] = { persona: state.personas[pid], net:0, games:0 });
+      v.persona = state.personas[pid];
+      v.games++;
+      if(lid === 0) v.net -= settle.deltas[pid];        // 我是地主：他输的就是我赢的
+      else if(lid === pid) v.net += settle.deltas[0];   // 他是地主：我这局的全部输赢都是对他
+      /* 同为农民：彼此之间没有输赢 */
+    }
+  }
+  r.peak = Math.max(r.peak, state.points[0]);
+
+  const fresh = checkAchievements({ iWin, iAmLandlord, winner, settle });
+  saveWallet();
+  return fresh;
 }
 
 function resetWallet(){
@@ -1560,7 +1740,8 @@ function personaOf(pid){ return PERSONAS[state.personas[pid]] || PERSONAS.steady
 /* 给两个 AI 座位分配互不相同的性格与名字。对手是持久的：一直是这两位，
    直到你在菜单里点「换对手」—— 不然「赢了疯狗 300 分」这句话就没意义了。 */
 function assignOpponents(){
-  const keys = PERSONA_KEYS.slice();
+  /* 只从当前段位的性格池里挑 */
+  const keys = tierOf(state.points[0]).pool.slice();
   for(let i=keys.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [keys[i],keys[j]]=[keys[j],keys[i]]; }
   state.personas = [null, keys[0], keys[1]];
   for(const pid of [1,2]){
@@ -1784,6 +1965,7 @@ function newDeal(){
   state.doubles = [1,1,1];
   state.grabCount = 0;
   state.exposed = null;
+  state.myBombs = 0;
   state.roundBase = state.base;    // 本局的赌注从这一刻锁定
   resetBubbles();
   // deal 17 each
@@ -2210,6 +2392,7 @@ function doPlay(pid, cards, isAI=false){
   const isBomb = (played.type === 'bomb' || played.type === 'rocket');
   if(isBomb){
     state.bombCount++;
+    if(pid === 0) state.myBombs++;
     appendLog(`${played.type === 'rocket' ? '火箭' : '炸弹'}！倍数翻倍，当前 ×${humanMultiplier()}。`);
     sfx(played.type === 'rocket' ? 'rocket' : 'bomb');
     if(pid !== 0 || state.autoPlay) showToast(`${player.name} 放了${played.type === 'rocket' ? '火箭' : '炸弹'} · 倍数 ×${humanMultiplier()}`);
@@ -2380,6 +2563,7 @@ function finishRound(winner){
   if(iWin) state.stats.wins++;
   state.autoPlay = false;
 
+  const tierBefore = tierOf(state.points[0]);
   const settle = settleRound(landlordWins);
 
   appendLog(`本局结束：${winner.name} 出完牌，${landlordWins ? '地主胜' : '农民胜'}。`);
@@ -2390,6 +2574,15 @@ function finishRound(winner){
   } else {
     appendLog('本局无法结算，积分不变。');
   }
+
+  /* 战绩、成就、段位 */
+  const newAch = updateRecord(iWin, iAmLandlord, winner, settle);
+  for(const a of newAch) appendLog(`解锁成就「${a.name}」：${a.desc}。`);
+  const tierAfter = tierOf(state.points[0]);
+  const tierUp = TIERS.indexOf(tierAfter) > TIERS.indexOf(tierBefore);
+  const tierMove = (tierAfter !== tierBefore) ? tierAfter : null;
+  if(tierMove) appendLog(`${tierUp ? '升入' : '降到'}${tierMove.name}段位，下一局换一批该段位的对手。`);
+  const extra = { newAch, tierMove, tierUp };
 
   /* 赢家和输家各说一句。同队的 AI 跟赢家一个口径。 */
   for(const pid of [1,2]){
@@ -2421,11 +2614,11 @@ function finishRound(winner){
   const gen = flowGen;
   const wait = reducedMotion() ? 0 : ((settle && settle.springMult > 1) ? 1750 : 850);
   if(wait === 0){
-    showResult(iWin, landlordWins, winner, settle);
+    showResult(iWin, landlordWins, winner, settle, extra);
   } else {
     setTimeout(()=>{
       if(gen !== flowGen || state.phase !== 'over') return;
-      showResult(iWin, landlordWins, winner, settle);
+      showResult(iWin, landlordWins, winner, settle, extra);
     }, wait);
   }
 }
@@ -2444,6 +2637,7 @@ async function startNewGame(){
   const gen = beginFlow();
   closeAllOverlays();
   enforceBaseGate();      // 先定这局打得起多大，再发牌锁定 roundBase
+  checkTierChange();      // 破产或输赢跨了段位线，这一局就换成该段位的对手
   newDeal();
   appendLog(`本局对手：${state.players[1].name}（${personaOf(1).desc}）、${state.players[2].name}（${personaOf(2).desc}）。`);
   render();
@@ -2787,7 +2981,9 @@ function render(){
   renderWallet();
   renderSeat(1, 'seatLeft', 'leftName', 'leftCount', 'leftPoints', 'leftAvatar');
   renderSeat(2, 'seatRight', 'rightName', 'rightCount', 'rightPoints', 'rightAvatar');
-  el('myName').textContent = '你' + (state.landlordId === 0 ? ' · 地主' : '');
+  const tier = tierOf(state.points[0]);
+  el('myName').textContent = `你 · ${tier.name}` + (state.landlordId === 0 ? ' · 地主' : '');
+  el('tierLabel').textContent = tier.name;
 
   /* 桌面上的牌 */
   const played = el('playedCards');
@@ -2898,6 +3094,54 @@ function renderSfxNote(){
   const show = isIOS() && audioEnabled();
   note.hidden = !show;
   if(show) note.textContent = '手机侧边静音键拨到静音时听不到音效，这是 iOS 的限制。';
+}
+
+/* 战绩与成就面板 */
+function renderRecord(){
+  const r = state.record;
+  const t = tierOf(state.points[0]);
+  const next = TIERS[TIERS.indexOf(t) + 1];
+  const pct = (a, b)=> b ? Math.round(a / b * 100) + '%' : '—';
+  const cells = [
+    ['总局数', r.games],               ['胜率', pct(r.wins, r.games)],
+    ['地主胜率', pct(r.lordWins, r.lordGames)], ['最长连胜', r.bestStreak],
+    ['单局最多赢', fmtDelta(r.bestWin)], ['单局最多输', r.worstLoss],
+    ['打出春天', r.springs],           ['打出炸弹', r.bombs],
+    ['破产次数', r.busts],             ['最高积分', r.peak]
+  ];
+  const vs = Object.entries(r.vs).sort((a, b)=> b[1].games - a[1].games).slice(0, 8);
+  const done = ACHIEVEMENTS.filter(a=>state.achievements[a.id]).length;
+
+  el('recordBody').innerHTML =
+    `<div class="rec-tier">
+       <span class="tn">${t.name}</span>
+       <span class="tp">积分 ${state.points[0]}${next ? ` · 距${next.name}还差 ${next.min - state.points[0]} 分` : ' · 已是最高段位'}</span>
+     </div>` +
+    `<div class="rec-grid">${cells.map(([k, v])=>`<div class="rc"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('')}</div>` +
+    `<h3 class="rec-h">对手</h3>` +
+    (vs.length
+      ? `<div class="rec-vs">${vs.map(([name, v])=>{
+          const p = PERSONAS[v.persona] || PERSONAS.steady;
+          return `<div class="vr"><span class="tag">${p.label}</span><span class="nm">${name}</span><span class="g">${v.games} 局</span><span class="net ${v.net >= 0 ? 'up' : 'down'}">${fmtDelta(v.net)}</span></div>`;
+        }).join('')}</div>`
+      : `<p class="rec-empty">还没有交手记录</p>`) +
+    `<h3 class="rec-h">成就 ${done} / ${ACHIEVEMENTS.length}</h3>` +
+    `<div class="rec-ach">${ACHIEVEMENTS.map(a=>
+       `<div class="ach${state.achievements[a.id] ? ' done' : ''}"><span class="an">${a.name}</span><span class="ad">${a.desc}</span></div>`
+     ).join('')}</div>`;
+}
+
+/* 结算面板底部：段位变化与新解锁的成就 */
+function resultExtras(extra){
+  if(!extra) return '';
+  let h = '';
+  if(extra.tierMove){
+    h += `<div class="res-tier ${extra.tierUp ? 'up' : 'down'}">${extra.tierUp ? '升入' : '降到'} <b>${extra.tierMove.name}</b> 段位 · 下一局换一批对手</div>`;
+  }
+  if(extra.newAch && extra.newAch.length){
+    h += `<div>🏅 解锁成就：${extra.newAch.map(a=>`<b>${a.name}</b>`).join('、')}</div>`;
+  }
+  return h;
 }
 
 /* 底分选项：打不起的档位禁用并标出需要多少积分 */
@@ -3157,18 +3401,19 @@ function onHumanHint(){
 
 /* ---- 浮层 ---------------------------------------------------------------- */
 function closeAllOverlays(){
-  for(const id of ['bidOverlay','grabOverlay','exposeOverlay','exposedHandOverlay','doubleOverlay','menuOverlay','resultOverlay']){
+  for(const id of ['bidOverlay','grabOverlay','exposeOverlay','exposedHandOverlay','doubleOverlay','menuOverlay','resultOverlay','recordOverlay']){
     el(id).classList.remove('show');
   }
 }
-function showResult(iWin, landlordWins, winner, settle){
+function showResult(iWin, landlordWins, winner, settle, extra){
   /* 结算被跳过时只报胜负，不编造分数 */
   if(!settle){
     el('resultTitle').textContent = iWin ? '🎉 你赢了' : '这局输了';
     el('resultBody').innerHTML =
       `<div>${winner.name} 先出完牌，<b>${landlordWins ? '地主胜' : '农民胜'}</b>。</div>` +
       `<div>本局未能结算，积分不变。</div>` +
-      `<div>累计：<b>${state.stats.wins} 胜 / ${state.stats.total} 局</b></div>`;
+      resultExtras(extra) +
+    `<div>累计：<b>${state.stats.wins} 胜 / ${state.stats.total} 局</b></div>`;
     el('resultOverlay').classList.add('show');
     return;
   }
@@ -3213,6 +3458,7 @@ function showResult(iWin, landlordWins, winner, settle){
        <div class="calc">${terms.join('<span>×</span>')}<span class="eq">${eq}</span></div>
        ${rows}
      </div>` +
+    resultExtras(extra) +
     `<div>累计：<b>${state.stats.wins} 胜 / ${state.stats.total} 局</b></div>`;
   el('resultOverlay').classList.add('show');
 }
@@ -3554,7 +3800,7 @@ function bindEvents(){
   el('resultNew').addEventListener('click', ()=>{ startNewGame(); });
 
   /* 点浮层空白处关闭（叫分浮层除外，必须做出选择） */
-  for(const id of ['menuOverlay','resultOverlay','exposedHandOverlay']){
+  for(const id of ['menuOverlay','resultOverlay','exposedHandOverlay','recordOverlay']){
     el(id).addEventListener('click', (ev)=>{ if(ev.target.id === id) ev.target.classList.remove('show'); });
   }
 
@@ -3587,6 +3833,8 @@ function bindEvents(){
   });
   el('resetPointsBtn').addEventListener('click', resetWallet);
   el('swapOppBtn').addEventListener('click', swapOpponents);
+  el('recordBtn').addEventListener('click', ()=>{ renderRecord(); el('recordOverlay').classList.add('show'); });
+  el('closeRecord').addEventListener('click', ()=> el('recordOverlay').classList.remove('show'));
   el('closeExposedHand').addEventListener('click', ()=> el('exposedHandOverlay').classList.remove('show'));
   /* 点明牌的 AI 座位看他的牌 */
   for(const [pid, seatId] of [[1,'seatLeft'],[2,'seatRight']]){
