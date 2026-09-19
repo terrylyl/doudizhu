@@ -227,6 +227,14 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
 .opps .opp .nm{font-size:13.5px;font-weight:600;white-space:nowrap}
 .opps .opp .ds{font-size:11.5px;color:var(--muted);flex:1;min-width:0;line-height:1.4}
 
+/* 本局随机规则的角标：跟在左上角「底牌」两个字后面（右上角是底牌本身） */
+.rule-tag{
+  position:absolute;top:7px;left:44px;z-index:2;max-width:calc(100% - 130px);
+  padding:2px 8px;border-radius:999px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  color:#f1e4ff;background:rgba(150,100,255,.28);border:1px solid rgba(190,150,255,.55);
+}
+.rule-tag[hidden]{display:none}
+
 /* 明牌的座位：描金 + 角标，点一下能看他的牌 */
 .seat.is-exposed{border-color:rgba(255,212,107,.75);cursor:pointer}
 .seat.is-exposed::after{
@@ -524,6 +532,53 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
   .table .played .card{animation:none}
 }
 
+/* 互动道具 ------------------------------------------------------------------
+   道具有自己的特效层：impact() 每次会清空 #fx，不能让它把飞行中的鸡蛋一起清掉 */
+#propFx{position:fixed;inset:0;z-index:71;pointer-events:none;overflow:hidden}
+.prop-bar{
+  position:fixed;z-index:45;display:flex;gap:6px;padding:6px;
+  border:1px solid var(--line);border-radius:14px;background:rgba(4,18,38,.95);
+  box-shadow:0 8px 20px rgba(0,0,0,.35);
+}
+.prop-bar[hidden]{display:none}
+.prop-bar button{width:42px;height:42px;padding:0;font-size:22px;line-height:1;background:rgba(255,255,255,.08)}
+.prop-fly{position:absolute;font-size:30px;line-height:1;will-change:transform;filter:drop-shadow(0 3px 3px rgba(0,0,0,.35))}
+.prop-pop{
+  position:absolute;font-size:34px;line-height:1;transform:translate(-50%,-50%);
+  animation:propPop .75s cubic-bezier(.2,1.4,.4,1) forwards;
+}
+@keyframes propPop{
+  0%{opacity:0;transform:translate(-50%,-50%) scale(.3)}
+  35%{opacity:1;transform:translate(-50%,-50%) scale(1.35)}
+  100%{opacity:0;transform:translate(-50%,-95%) scale(1)}
+}
+.prop-bit{position:absolute;font-size:17px;line-height:1;transform:translate(-50%,-50%);animation:propBit .9s ease-out forwards}
+@keyframes propBit{
+  0%{opacity:1;transform:translate(-50%,-50%) scale(.6)}
+  100%{opacity:0;transform:translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1.1) rotate(var(--rot))}
+}
+/* 鸡蛋糊在脸上，停一会儿再往下流走 */
+.egg-splat{position:absolute;width:58px;height:58px;transform:translate(-50%,-50%);animation:eggSplat 1.9s ease forwards}
+.egg-splat svg{display:block;width:100%;height:100%}
+@keyframes eggSplat{
+  0%{opacity:0;transform:translate(-50%,-50%) scale(.4)}
+  10%{opacity:1;transform:translate(-50%,-50%) scale(1.12)}
+  18%{transform:translate(-50%,-50%) scale(1)}
+  72%{opacity:1;transform:translate(-50%,-44%) scale(1)}
+  100%{opacity:0;transform:translate(-50%,-30%) scale(1)}
+}
+.jolt{animation:jolt .4s ease !important}
+@keyframes jolt{
+  0%,100%{transform:translate(0,0)}
+  25%{transform:translate(-3px,1px) rotate(-5deg)}
+  50%{transform:translate(3px,-1px) rotate(4deg)}
+  75%{transform:translate(-2px,0)}
+}
+@media (prefers-reduced-motion:reduce){
+  .prop-pop,.prop-bit,.egg-splat{animation-duration:.01ms}
+  .jolt{animation:none !important}
+}
+
 #toast{
   position:fixed;left:50%;bottom:calc(var(--sab) + 96px);z-index:60;
   transform:translateX(-50%) translateY(8px);
@@ -587,6 +642,7 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
 
   <main class="table">
     <div class="bottom-label">底牌</div>
+    <div class="rule-tag" id="ruleTag" hidden></div>
     <div class="bottom-cards" id="bottomCards" aria-label="底牌"></div>
     <div class="played" id="playedCards" aria-live="polite"></div>
     <div class="owner" id="playedOwner"></div>
@@ -650,7 +706,7 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
     <p class="lead" id="exposeLead"></p>
     <div class="bids two">
       <button class="ghost" data-expose="0">不明牌</button>
-      <button class="primary" data-expose="1">明牌 ×3</button>
+      <button class="primary" data-expose="1" id="exposeYes">明牌 ×3</button>
     </div>
   </div>
 </div>
@@ -698,6 +754,17 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
         <option value="20">20 分</option>
         <option value="50">50 分</option>
       </select>
+    </div>
+    <div class="row">
+      <label for="dealMode">发牌方式</label>
+      <select id="dealMode">
+        <option value="shuffle">洗牌</option>
+        <option value="noshuffle">不洗牌（炸弹多）</option>
+      </select>
+    </div>
+    <div class="row">
+      <label>每局随机规则</label>
+      <button class="ghost" id="rulesBtn">关闭</button>
     </div>
     <div class="row" style="display:block">
       <label style="display:block;margin-bottom:8px">对手</label>
@@ -761,7 +828,10 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
         <b>明牌：</b>只有地主能明牌，倍数 ×3，代价是手牌对两家公开 —— 他们会看着你的牌决定加倍，也会更针对你出牌。<br />
         <b>加倍：</b>定地主后，两名农民各自决定加不加倍（只影响自己那一份），地主看到结果后可以反加倍（对两家同时生效）。<br />
         <b>记牌器：</b>花 500 积分一次性解锁，之后在设置里开关。显示两名对手手里各点数还剩几张。<br />
-        <b>底分门槛：</b>打某档底分需要它 20 倍的积分，不够会自动降档；输光了补 100 分继续。<br /><br />
+        <b>底分门槛：</b>打某档底分需要它 20 倍的积分，不够会自动降档；输光了补 100 分继续。<br />
+        <b>不洗牌：</b>上一局打出的牌按顺序收回来，只切几下、几张一叠地发，同点数的牌容易扎堆，炸弹明显变多。积分照常算。<br />
+        <b>随机规则：</b>打开后每局开局抽一条特殊规则（炸弹 ×3、和平局、春天 ×4、明牌 ×5、禁止加倍、底牌朝天），显示在牌桌右上角。<br />
+        <b>道具：</b>点对手的座位可以扔鸡蛋、送花、丢炸弹、点赞，纯属娱乐，不影响积分。对手也会回敬你。<br /><br />
         <b>手牌操作：</b>点一下选中/取消；<b>按住横向滑过多张牌可连续多选</b>。<br />
         <b>键盘：</b>Enter 出牌 · 空格 不出 · H 提示 · T 托管。
       </div>
@@ -796,7 +866,16 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
   </div>
 </div>
 
+<!-- 互动道具：点对手座位弹出 -->
+<div class="prop-bar" id="propBar" hidden>
+  <button data-prop="egg" aria-label="扔鸡蛋">🥚</button>
+  <button data-prop="flower" aria-label="送鲜花">🌹</button>
+  <button data-prop="bomb" aria-label="丢炸弹">💣</button>
+  <button data-prop="like" aria-label="点赞">👍</button>
+</div>
+
 <div id="fx" aria-hidden="true"></div>
+<div id="propFx" aria-hidden="true"></div>
 <div id="toast" role="status"></div>
 
 <script>
@@ -854,6 +933,54 @@ function shuffle(array){
   }
 }
 
+/* ---- 不洗牌 ----------------------------------------------------------------
+   真人打「不洗牌」：上一局的牌按打出的顺序收拢，切一刀，然后几张一叠地发。
+   打出去的炸弹、三张、对子在牌叠里是挨着的，手里剩下的牌也是理好的，
+   所以同点数的牌容易扎堆发到同一个人手里。
+   参数是按模拟调出来的（见 README）：每次发 4 张，平均每局 1.5 个炸弹，
+   约为洗牌的 3 倍。哪怕只交错洗一次，效果就基本被洗没了，所以收拢的牌叠不洗。 */
+const NS_CHUNK = 4;       // 每次发几张
+
+function validPile(ids){
+  if(!Array.isArray(ids) || ids.length !== 54) return false;
+  const all = new Set(createDeck().map(c=>c.id));
+  const seen = new Set(ids);
+  return seen.size === 54 && ids.every(id=>all.has(id));
+}
+
+/* 一次交错洗牌（Gilbert–Shannon–Reeds 模型）：大致对半分，两叠按剩余张数的比例交替落牌 */
+function riffle(cards){
+  let k = 0;
+  for(let i=0;i<cards.length;i++) if(Math.random() < 0.5) k++;
+  const a = cards.slice(0, k), b = cards.slice(k), out = [];
+  while(a.length || b.length){
+    if(Math.random() * (a.length + b.length) < a.length) out.push(a.shift());
+    else out.push(b.shift());
+  }
+  return out;
+}
+
+/* 这一局用的牌叠。不洗牌模式下有上一局的牌叠就用它；
+   没有（第一局、存档是老版本）就拿一副新牌交错洗一次 —— 新牌是按点数排好的，
+   不洗直接发会一人好几个炸弹。 */
+function buildDeck(){
+  const fresh = createDeck();
+  if(state.dealMode !== 'noshuffle'){
+    shuffle(fresh);
+    return { deck: fresh, chunk: 1 };
+  }
+  let pile;
+  if(validPile(state.nextPile)){
+    const byId = new Map(fresh.map(c=>[c.id, c]));
+    pile = state.nextPile.map(id=>byId.get(id));
+  } else {
+    pile = riffle(fresh);
+  }
+  const cut = 10 + Math.floor(Math.random() * 35);
+  pile = pile.slice(cut).concat(pile.slice(0, cut));
+  return { deck: pile, chunk: NS_CHUNK };
+}
+
 /* =========================
    Game State
    phase: 'bidding' | 'playing' | 'over'
@@ -906,16 +1033,44 @@ let state = {
   tierKey: null,
   record: freshRecord(),
   achievements: {},      // { 成就 id: 达成时间戳 }
-  myBombs: 0             // 本局我打出的炸弹 + 王炸数，成就「双响炮」用
+  myBombs: 0,            // 本局我打出的炸弹 + 王炸数，成就「双响炮」用
+
+  /* 不洗牌：played 是本局按顺序打出的牌 id，一局结束时连同剩下的手牌
+     收成 nextPile，下一局就从这叠牌发（存在钱包里，关掉再开也接得上） */
+  dealMode: 'shuffle',   // 'shuffle' | 'noshuffle'
+  played: [],
+  nextPile: null,
+
+  /* 每局随机规则：randomRules 是设置开关，rule 是本局抽到的规则 key（没有为 null） */
+  randomRules: false,
+  rule: null
 };
+
+/* =========================
+   每局随机规则
+   只改倍数或跳过某个环节，不碰出牌规则 —— AI 不需要为它们改逻辑。
+   ========================= */
+const RULES = [
+  { key:'bombs3',     name:'炸弹狂欢', desc:'炸弹、王炸每个 ×3' },
+  { key:'peace',      name:'和平局',   desc:'炸弹、王炸不翻倍' },
+  { key:'spring4',    name:'春天加码', desc:'春天、反春天 ×4' },
+  { key:'expose5',    name:'明牌豪赌', desc:'明牌 ×5' },
+  { key:'noDouble',   name:'禁止加倍', desc:'跳过加倍环节' },
+  { key:'openBottom', name:'底牌朝天', desc:'叫分前底牌就翻开' }
+];
+function ruleOf(key){ return RULES.find(r=>r.key === key) || null; }
+function currentRule(){ return ruleOf(state.rule); }
+function bombFactor(){ return state.rule === 'bombs3' ? 3 : state.rule === 'peace' ? 1 : 2; }
+function springFactor(){ return state.rule === 'spring4' ? 4 : 2; }
+function exposeMult(){ return state.rule === 'expose5' ? 5 : EXPOSE_MULT; }
 
 /* 本局的公共倍数：叫分 × 2^(炸弹+火箭) × 2^抢地主 × 明牌 × 地主反加倍。
    春天要等结算才知道，农民各自的加倍也不在这里（那是每家单独的）。 */
 const EXPOSE_MULT = 3;
 function baseMultiplier(){
   const lordD = (state.landlordId == null) ? 1 : state.doubles[state.landlordId];
-  const expose = (state.exposed == null) ? 1 : EXPOSE_MULT;
-  return (state.bidValue || 0) * Math.pow(2, state.bombCount + state.grabCount) * expose * lordD;
+  const expose = (state.exposed == null) ? 1 : exposeMult();
+  return (state.bidValue || 0) * Math.pow(2, state.grabCount) * Math.pow(bombFactor(), state.bombCount) * expose * lordD;
 }
 
 /* 顶栏那个 chip 显示的倍数：站在「我」的角度。
@@ -958,6 +1113,8 @@ function saveState(){
       grabCount: state.grabCount,
       exposed: state.exposed,
       myBombs: state.myBombs,
+      played: state.played,
+      rule: state.rule,
       logLines: state.logLines.slice(0, 40)
     }));
   }catch(e){ /* 隐私模式 / 存储写满：忽略，游戏照常进行 */ }
@@ -996,6 +1153,8 @@ function loadState(){
     state.grabCount = s.grabCount || 0;
     state.exposed = (typeof s.exposed === 'number') ? s.exposed : null;
     state.myBombs = s.myBombs || 0;
+    state.played = Array.isArray(s.played) ? s.played : [];
+    state.rule = ruleOf(s.rule) ? s.rule : null;
     state.logLines = Array.isArray(s.logLines) ? s.logLines : [];
     return true;
   }catch(e){ return false; }
@@ -1018,7 +1177,8 @@ function saveWallet(){
       names: [state.players[1].name, state.players[2].name],
       tierKey: state.tierKey,
       record: state.record,
-      achievements: state.achievements
+      achievements: state.achievements,
+      nextPile: state.nextPile
     }));
   }catch(e){}
 }
@@ -1048,6 +1208,7 @@ function loadWallet(){
       }
       if(s.achievements && typeof s.achievements === 'object') state.achievements = s.achievements;
       if(typeof s.tierKey === 'string' && TIERS.some(t=>t.key === s.tierKey)) state.tierKey = s.tierKey;
+      if(validPile(s.nextPile)) state.nextPile = s.nextPile;
     }
   }catch(e){ /* 存档坏了就当没有 */ }
   /* 第一次进来、或存档里没有可用的对手数据。
@@ -1226,7 +1387,9 @@ function savePrefs(){
     localStorage.setItem(PREFS_KEY, JSON.stringify({
       difficulty: state.aiDifficulty,
       thinkMs: state.aiThinkMs,
-      sfxVolume: state.sfxVolume
+      sfxVolume: state.sfxVolume,
+      dealMode: state.dealMode,
+      randomRules: state.randomRules
     }));
   }catch(e){}
 }
@@ -1239,6 +1402,8 @@ function loadPrefs(){
     /* 旧版本存的是布尔开关，迁移成音量档位 */
     if(typeof s.sounds === 'boolean') state.sfxVolume = s.sounds ? 'mid' : 'off';
     if(s.sfxVolume && SFX_VOLUMES[s.sfxVolume] !== undefined) state.sfxVolume = s.sfxVolume;
+    if(s.dealMode === 'noshuffle') state.dealMode = 'noshuffle';
+    state.randomRules = !!s.randomRules;
   }catch(e){}
 }
 
@@ -1605,8 +1770,17 @@ const PERSONAS = {
       teamCall:['放心，交给我','我盯着'],
       youAuto:['怎么，不玩了？','托管？没劲'],
       win:['痛快！','说了这把我赢'],
-      lose:['再来再来！','手气背，不算']
-    }
+      lose:['再来再来！','手气背，不算'],
+      gotEgg:['谁扔的！','你给我等着'],
+      gotFlower:['哟，懂事','这还差不多'],
+      gotBomb:['来啊！','炸我？炸回去！'],
+      gotLike:['那是','算你有眼光'],
+      propTaunt:['接着！','送你个蛋'],
+      propGift:['打得好！','服你']
+    },
+    /* 道具倾向：weapon/gift 是爱扔的东西；revenge 被扔后回击的概率，
+       thank 收到好东西回礼的概率，spite 赢了你之后顺手扔一个的概率，grace 输给你后送花的概率 */
+    props:{ weapon:['egg','bomb'], gift:['like'], revenge:0.55, thank:0.2, spite:0.3, grace:0.05 }
   },
   steady: {
     label:'稳', desc:'稳健', tip:'叫分谨慎，出牌留后手，能不压就不压',
@@ -1630,8 +1804,15 @@ const PERSONAS = {
       teamCall:['知道了','我看着呢'],
       youAuto:['交给电脑了？','那我们快点'],
       win:['承让','运气好'],
-      lose:['打得不错','下把再说']
-    }
+      lose:['打得不错','下把再说'],
+      gotEgg:['……擦擦就好','何必呢'],
+      gotFlower:['谢谢','客气了'],
+      gotBomb:['稳住','没事，不疼'],
+      gotLike:['过奖','彼此彼此'],
+      propTaunt:['提醒你一下','下把专心点'],
+      propGift:['好牌','这手漂亮']
+    },
+    props:{ weapon:['egg'], gift:['like','flower'], revenge:0.15, thank:0.4, spite:0.08, grace:0.25 }
   },
   sly: {
     label:'阴', desc:'阴狠', tip:'炸弹憋到最后，专挑要命的时候出手',
@@ -1655,8 +1836,15 @@ const PERSONAS = {
       teamCall:['嗯，我有数','放心'],
       youAuto:['不陪我们玩了？','躲起来了'],
       win:['都在我算计里','说了你会后悔'],
-      lose:['算你运气','下次没这么便宜']
-    }
+      lose:['算你运气','下次没这么便宜'],
+      gotEgg:['记下了','嘿，有意思'],
+      gotFlower:['花里有毒吧','嘿嘿，收下了'],
+      gotBomb:['我记仇的','好，很好'],
+      gotLike:['哦？','别急着夸'],
+      propTaunt:['还你的','嘿，接好'],
+      propGift:['送你的，别多想','嘿，赏你的']
+    },
+    props:{ weapon:['egg','bomb'], gift:['flower'], revenge:0.35, thank:0.1, spite:0.22, grace:0.05 }
   },
   chill: {
     label:'咸', desc:'佛系', tip:'很少叫地主、很少加倍，输赢随缘',
@@ -1680,8 +1868,15 @@ const PERSONAS = {
       teamCall:['嗯','好'],
       youAuto:['一起摸鱼','正好歇会儿'],
       win:['赢了？哦','随便打打'],
-      lose:['输了就输了','正好休息']
-    }
+      lose:['输了就输了','正好休息'],
+      gotEgg:['……哦','蛋挺新鲜'],
+      gotFlower:['好看','谢谢啊'],
+      gotBomb:['哇','吓我一跳'],
+      gotLike:['嘿嘿','谢谢谢谢'],
+      propTaunt:['给','顺手'],
+      propGift:['送你朵花','辛苦了']
+    },
+    props:{ weapon:['egg'], gift:['flower','like'], revenge:0.05, thank:0.45, spite:0.03, grace:0.3 }
   }
 };
 /* 每种性格一张 Q 版头像。全部内联 SVG 手绘 —— 本仓库不引外部资源，
@@ -1946,8 +2141,8 @@ function resolvePlayerAction(v){
 function sleep(ms){ return new Promise(res=>setTimeout(res, ms)); }
 
 function newDeal(){
-  state.deck = createDeck();
-  shuffle(state.deck);
+  const { deck, chunk } = buildDeck();
+  state.deck = deck;
   for(const p of state.players) p.hand = [];
   state.bottom = [];
   state.landlordId = null;
@@ -1966,12 +2161,15 @@ function newDeal(){
   state.grabCount = 0;
   state.exposed = null;
   state.myBombs = 0;
+  state.played = [];
   state.roundBase = state.base;    // 本局的赌注从这一刻锁定
   resetBubbles();
-  // deal 17 each
-  for(let i=0;i<17;i++){
+  /* 每人 17 张。洗过的牌一张一张轮着发；不洗牌时几张一叠地发 */
+  while(state.players.some(p=>p.hand.length < 17)){
     for(let pid=0;pid<3;pid++){
-      state.players[pid].hand.push(state.deck.pop());
+      const hand = state.players[pid].hand;
+      const n = Math.min(chunk, 17 - hand.length);
+      for(let k=0;k<n;k++) hand.push(state.deck.pop());
     }
   }
   state.bottom = [state.deck.pop(), state.deck.pop(), state.deck.pop()];
@@ -2022,6 +2220,7 @@ async function biddingPhase(gen){
     setTableHint('三家都不叫，重新发牌…');
     await sleep(800);
     if(gen !== flowGen) return false;
+    state.nextPile = state.players.flatMap(p=>p.hand).concat(state.bottom).map(c=>c.id);
     newDeal();
     render();
     return await biddingPhase(gen);
@@ -2164,6 +2363,15 @@ async function doublingPhase(gen){
      这正是明牌的代价 —— 三倍收益换掉自己的隐蔽性。 */
   if(!(await exposePhase(gen, lid))) return false;
 
+  if(state.rule === 'noDouble'){
+    appendLog('本局规则「禁止加倍」：跳过加倍。');
+    state.phase = 'playing';
+    saveState();
+    render();
+    await sleep(300);
+    return gen === flowGen;
+  }
+
   for(const f of farmers){
     state.turn = f;
     render();
@@ -2245,13 +2453,13 @@ async function exposePhase(gen, lid){
 
   if(want){
     state.exposed = lid;
-    appendLog(`${state.players[lid].name} 明牌！倍数 ×${EXPOSE_MULT}，手牌对所有人公开。`);
+    appendLog(`${state.players[lid].name} 明牌！倍数 ×${exposeMult()}，手牌对所有人公开。`);
     setBubble(lid, '明牌');
-    impact('明 牌', { sub:`×${EXPOSE_MULT}`, color:'#ffd45e', flash:true });
+    impact('明 牌', { sub:`×${exposeMult()}`, color:'#ffd45e', flash:true });
     if(lid !== 0) sayLine(lid, 'expose', true);
     reactTo(lid, 'oppExpose');
     sfx('expose');
-    showToast(lid === 0 ? '你明牌了，倍数 ×3' : `${state.players[lid].name} 明牌了 · 点他的座位看牌`);
+    showToast(lid === 0 ? `你明牌了，倍数 ×${exposeMult()}` : `${state.players[lid].name} 明牌了 · 点他的座位看牌`);
   }
   render();
   await sleep(300);
@@ -2262,10 +2470,11 @@ async function exposePhase(gen, lid){
 function humanExposePrompt(){
   return new Promise(resolve=>{
     const overlay = el('exposeOverlay');
+    el('exposeYes').textContent = `明牌 ×${exposeMult()}`;
     el('exposeLead').innerHTML =
-      `明牌把你的手牌亮给两名农民，倍数直接 <b>×${EXPOSE_MULT}</b>。<br />` +
+      `明牌把你的手牌亮给两名农民，倍数直接 <b>×${exposeMult()}</b>。<br />` +
       `他们会看着你的牌决定加不加倍，也会更针对你出牌。<br />` +
-      `当前倍数 ×${baseMultiplier()}，明牌后 ×${baseMultiplier() * EXPOSE_MULT}。`;
+      `当前倍数 ×${baseMultiplier()}，明牌后 ×${baseMultiplier() * exposeMult()}。`;
     function onClick(ev){
       const btn = ev.target.closest('[data-expose]');
       if(!btn) return;
@@ -2383,6 +2592,7 @@ function doPlay(pid, cards, isAI=false){
   state.passCount = 0;
   state.turn = (pid + 1) % 3;
   state.playCounts[pid]++;
+  for(const c of cards) state.played.push(c.id);
   if(pid === 0){ state.selectedIds.clear(); state.hintIds.clear(); }
   appendLog(`${player.name} 出：${labels(cards)}`);
   setBubble(pid, handTypeName(cards));
@@ -2393,7 +2603,8 @@ function doPlay(pid, cards, isAI=false){
   if(isBomb){
     state.bombCount++;
     if(pid === 0) state.myBombs++;
-    appendLog(`${played.type === 'rocket' ? '火箭' : '炸弹'}！倍数翻倍，当前 ×${humanMultiplier()}。`);
+    appendLog(`${played.type === 'rocket' ? '火箭' : '炸弹'}！` +
+      (bombFactor() > 1 ? `倍数 ×${bombFactor()}，当前 ×${humanMultiplier()}。` : '和平局，倍数不变。'));
     sfx(played.type === 'rocket' ? 'rocket' : 'bomb');
     if(pid !== 0 || state.autoPlay) showToast(`${player.name} 放了${played.type === 'rocket' ? '火箭' : '炸弹'} · 倍数 ×${humanMultiplier()}`);
     /* 炸弹是最有戏的时刻，强制说话，不受话痨度和冷却限制 */
@@ -2404,6 +2615,7 @@ function doPlay(pid, cards, isAI=false){
       impact('炸 弹', { sub:`×${humanMultiplier()}`, color:'#ff5a3c', flash:true, shake:true });
     }
     reactTo(pid, 'oppBomb');          // 另外两家接一句（玩家放炸时也会被点评）
+    if(pid === 0) propRevengeOnBomb();
   } else {
     sfx('play');
   }
@@ -2505,14 +2717,14 @@ function settleRound(landlordWins){
      反春天：农民赢且地主只出过第一手（他领出之后就再没出过牌）。 */
   const spring = landlordWins && farmers.every(i=>state.playCounts[i] === 0);
   const antiSpring = !landlordWins && state.playCounts[lid] === 1;
-  const springMult = (spring || antiSpring) ? 2 : 1;
+  const springMult = (spring || antiSpring) ? springFactor() : 1;
 
   /* 公共倍数：叫分 × 炸弹 × 春天 × 地主反加倍。
      农民各自的加倍只作用在自己那一份上，所以地主是分别和两个农民结算。 */
   const lordD = state.doubles[lid];
-  const expose = (state.exposed == null) ? 1 : EXPOSE_MULT;
-  const commonMult = Math.max(1, state.bidValue) * Math.pow(2, state.bombCount + state.grabCount)
-                     * springMult * expose * lordD;
+  const expose = (state.exposed == null) ? 1 : exposeMult();
+  const commonMult = Math.max(1, state.bidValue) * Math.pow(2, state.grabCount)
+                     * Math.pow(bombFactor(), state.bombCount) * springMult * expose * lordD;
 
   const deltas = [0,0,0];
   const units = [0,0,0];
@@ -2544,6 +2756,9 @@ function settleRound(landlordWins){
     lordDouble: lordD,
     grabs: state.grabCount,
     exposed: state.exposed,
+    exposeMult: expose,
+    bombFactor: bombFactor(),
+    rule: state.rule,
     doubles: state.doubles.slice(),
     commonMult, units, deltas,
     landlordId: lid, landlordWins,
@@ -2559,6 +2774,8 @@ function finishRound(winner){
   const iWin = landlordWins ? iAmLandlord : !iAmLandlord;
 
   state.phase = 'over';
+  /* 收牌：打出去的按顺序在下，三家剩下的手牌叠在上面，下一局不洗牌就从这叠发 */
+  state.nextPile = state.played.concat(...state.players.map(p=>p.hand.map(c=>c.id)));
   state.stats.total++;
   if(iWin) state.stats.wins++;
   state.autoPlay = false;
@@ -2568,8 +2785,8 @@ function finishRound(winner){
 
   appendLog(`本局结束：${winner.name} 出完牌，${landlordWins ? '地主胜' : '农民胜'}。`);
   if(settle){
-    if(settle.spring) appendLog('春天！两名农民一张牌都没出，倍数 ×2。');
-    if(settle.antiSpring) appendLog('反春天！地主只出了第一手，倍数 ×2。');
+    if(settle.spring) appendLog(`春天！两名农民一张牌都没出，倍数 ×${settle.springMult}。`);
+    if(settle.antiSpring) appendLog(`反春天！地主只出了第一手，倍数 ×${settle.springMult}。`);
     appendLog(`结算：你 ${fmtDelta(settle.deltas[0])} 分，现有 ${state.points[0]} 分。`);
   } else {
     appendLog('本局无法结算，积分不变。');
@@ -2589,10 +2806,11 @@ function finishRound(winner){
     const sameSideAsWinner = (state.landlordId === pid) === landlordWins;
     sayLine(pid, sameSideAsWinner ? 'win' : 'lose', true);
   }
+  planRoundEndProps(iWin, landlordWins, settle);
 
   /* 春天先炸一下，再是胜负 —— 两个特效叠在一起会互相盖掉 */
   if(settle && settle.springMult > 1){
-    impact(settle.spring ? '春 天' : '反 春 天', { sub:'×2', color:'#7ff0b0', flash:true, shake:true });
+    impact(settle.spring ? '春 天' : '反 春 天', { sub:`×${settle.springMult}`, color:'#7ff0b0', flash:true, shake:true });
     sfx('spring');
     setTimeout(()=>impactResult(iWin, settle), 900);
   } else {
@@ -2638,9 +2856,18 @@ async function startNewGame(){
   closeAllOverlays();
   enforceBaseGate();      // 先定这局打得起多大，再发牌锁定 roundBase
   checkTierChange();      // 破产或输赢跨了段位线，这一局就换成该段位的对手
+  /* 规则在发牌前抽好：三家都不叫重发时沿用同一条 */
+  state.rule = state.randomRules ? RULES[Math.floor(Math.random() * RULES.length)].key : null;
   newDeal();
   appendLog(`本局对手：${state.players[1].name}（${personaOf(1).desc}）、${state.players[2].name}（${personaOf(2).desc}）。`);
+  if(state.dealMode === 'noshuffle') appendLog('不洗牌发牌。');
+  const rule = currentRule();
+  if(rule){
+    appendLog(`本局规则「${rule.name}」：${rule.desc}。`);
+    impact(rule.name, { sub:rule.desc, color:'#b98bff' });
+  }
   render();
+  runPendingProps(gen);
   const ok = await biddingPhase(gen);
   if(!ok || gen !== flowGen) return;
   const ok2 = await doublingPhase(gen);
@@ -2998,11 +3225,16 @@ function render(){
   /* 底牌：叫分结束前盖着 */
   const bc = el('bottomCards');
   bc.innerHTML = '';
-  if(state.landlordId == null){
+  if(state.landlordId == null && state.rule !== 'openBottom'){
     for(let i=0;i<3;i++) bc.appendChild(cardBackDOM(true));
   } else {
     for(const c of state.bottom) bc.appendChild(cardDOM(c, true));
   }
+
+  const rule = currentRule();
+  const tag = el('ruleTag');
+  tag.hidden = !rule;
+  if(rule){ tag.textContent = `${rule.name} · ${rule.desc}`; tag.title = `本局规则：${rule.desc}`; }
 
   renderHand();
   renderCounter();
@@ -3013,6 +3245,7 @@ function render(){
   el('statLead').textContent =
     `第 ${state.round} 局 · 你胜 ${state.stats.wins} / ${state.stats.total} · 积分 ${state.points[0]}`;
   el('autoBtn').textContent = state.autoPlay ? '已开启' : '关闭';
+  el('rulesBtn').textContent = state.randomRules ? '已开启' : '关闭';
 }
 
 /* 顶栏的积分与倍数 */
@@ -3028,6 +3261,7 @@ function renderWallet(){
   mult.textContent = m > 0 ? `×${m}` : `底 ${state.roundBase}`;
   if(m > 0){
     const bits = [`叫分 ${state.bidValue}`];
+    if(currentRule()) bits.push(currentRule().name);
     if(state.grabCount) bits.push(`抢 ${state.grabCount} 次`);
     if(state.exposed != null) bits.push(state.exposed === 0 ? '你明牌' : `${state.players[state.exposed].name}明牌`);
     if(state.bombCount) bits.push(`炸弹 ${state.bombCount}`);
@@ -3303,6 +3537,213 @@ function bumpMultChip(){
 }
 
 /* --------------------------------------------------------------------------
+   互动道具
+   纯娱乐：不进积分、不进快照。玩家点对手座位扔，AI 按性格回敬，
+   赢了你偶尔也会主动扔一个 —— 这类「上局的账」放到下一局开局时再算，
+   否则会和胜负大字、结算面板挤在一起。
+   -------------------------------------------------------------------------- */
+const PROPS = {
+  egg:    { icon:'🥚', nice:false, line:'gotEgg' },
+  flower: { icon:'🌹', nice:true,  line:'gotFlower' },
+  bomb:   { icon:'💣', nice:false, line:'gotBomb' },
+  like:   { icon:'👍', nice:true,  line:'gotLike' }
+};
+const PROP_COOLDOWN = 1200;       // 玩家两次扔之间的间隔
+const AI_PROP_COOLDOWN = 2500;    // AI 主动扔的间隔，免得满屏飞鸡蛋
+let propTarget = null;
+let lastHumanThrow = 0;
+let lastAiThrow = 0;
+let pendingProps = [];            // 上局结束时定下、下局开局时扔的 [{ pid, name, kind }]
+
+function pick(arr){ return arr[Math.floor(Math.random() * arr.length)]; }
+function propsOf(pid){ return personaOf(pid).props || PERSONAS.steady.props; }
+
+function openPropBar(pid){
+  const bar = el('propBar');
+  const seat = el(pid === 1 ? 'seatLeft' : 'seatRight');
+  if(!bar.hidden && propTarget === pid){ closePropBar(); return; }
+  propTarget = pid;
+  bar.hidden = false;
+  const r = seat.getBoundingClientRect();
+  const w = bar.offsetWidth;
+  const left = pid === 1 ? r.left : r.right - w;
+  bar.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, left)) + 'px';
+  bar.style.top = (r.bottom + 6) + 'px';
+}
+function closePropBar(){
+  el('propBar').hidden = true;
+  propTarget = null;
+}
+
+/* 道具飞行的起点/终点：AI 是头像，玩家是自己那一行名字 */
+function propAnchor(pid){
+  if(pid === 0) return document.querySelector('.mine');
+  return el(pid === 1 ? 'leftAvatar' : 'rightAvatar');
+}
+function centerOf(node){
+  const r = node.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+function throwProp(from, to, kind){
+  const layer = el('propFx');
+  const src = propAnchor(from), dst = propAnchor(to);
+  if(!layer || !src || !dst) return;
+  sfx('toss');
+  if(reducedMotion() || !Element.prototype.animate){ landProp(to, kind); return; }
+
+  const a = centerOf(src), b = centerOf(dst);
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const lift = -Math.min(130, 50 + Math.abs(dx) * 0.3);     // 抛物线：中点抬高
+  const node = document.createElement('div');
+  node.className = 'prop-fly';
+  node.textContent = PROPS[kind].icon;
+  node.style.left = a.x + 'px';
+  node.style.top = a.y + 'px';
+  layer.appendChild(node);
+  const anim = node.animate([
+    { transform:'translate(-50%,-50%) translate(0,0) rotate(0deg) scale(.7)' },
+    { transform:`translate(-50%,-50%) translate(${dx * 0.5}px,${dy * 0.5 + lift}px) rotate(220deg) scale(1.2)`, offset:0.5 },
+    { transform:`translate(-50%,-50%) translate(${dx}px,${dy}px) rotate(420deg) scale(1)` }
+  ], { duration:560, easing:'linear' });
+  /* 切后台时动画会停，onfinish 不来 —— 定时器兜底，谁先到算谁的 */
+  let done = false;
+  const finish = ()=>{ if(done) return; done = true; node.remove(); landProp(to, kind); };
+  anim.onfinish = finish;
+  setTimeout(finish, 1000);
+}
+
+function propNode(cls, x, y, html, ttl){
+  const layer = el('propFx');
+  const n = document.createElement('div');
+  n.className = cls;
+  n.style.left = x + 'px';
+  n.style.top = y + 'px';
+  n.innerHTML = html;
+  addFxNode(layer, n, ttl);
+  return n;
+}
+
+const EGG_SVG = `<svg viewBox="0 0 60 60" aria-hidden="true">
+  <path d="M30 6c5 0 6 7 11 7s10-2 11 4-4 8-2 13 7 9 2 13-9-1-12 4-3 9-10 9-6-6-11-7-11 3-13-3 4-8 2-13-8-7-4-12 8-1 11-6 3-9 9-9z" fill="#fffaf0" stroke="#e8dcc0" stroke-width="1.2"/>
+  <circle cx="30" cy="31" r="9.5" fill="#ffc21a" stroke="#f0a000" stroke-width="1.2"/>
+  <ellipse cx="27" cy="28" rx="3" ry="2" fill="#fff4b8" opacity=".85"/>
+</svg>`;
+
+/* 道具落地：各自的特效 + 音效 + 被砸的人说句话 */
+function landProp(to, kind){
+  const dst = propAnchor(to);
+  if(!dst) return;
+  const { x, y } = centerOf(dst);
+  if(kind === 'egg'){
+    propNode('egg-splat', x, y, EGG_SVG, 2200);
+    sfx('splat');
+  } else if(kind === 'bomb'){
+    propNode('prop-pop', x, y, '💥', 1000);
+    sfx('bomb', { gain:0.45 });
+  } else {
+    propNode('prop-pop', x, y, kind === 'flower' ? '🌹' : '👍', 1000);
+    const bit = kind === 'flower' ? '🌸' : '❤️';
+    for(let i=0;i<6;i++){
+      const ang = (i / 6) * Math.PI * 2 + Math.random() * 0.5;
+      const dist = 34 + Math.random() * 22;
+      const n = propNode('prop-bit', x, y, bit, 1200);
+      n.style.setProperty('--dx', `${Math.cos(ang) * dist}px`);
+      n.style.setProperty('--dy', `${Math.sin(ang) * dist}px`);
+      n.style.setProperty('--rot', `${Math.round(Math.random() * 120 - 60)}deg`);
+    }
+    sfx('pop');
+  }
+  if(!PROPS[kind].nice && !reducedMotion()){
+    dst.classList.remove('jolt');
+    void dst.offsetWidth;
+    dst.classList.add('jolt');
+    dst.addEventListener('animationend', ()=>dst.classList.remove('jolt'), { once:true });
+  }
+  if(to !== 0) sayLine(to, PROPS[kind].line, true);
+}
+
+/* 玩家扔道具；对方按性格决定要不要回敬 */
+function humanThrow(pid, kind){
+  if(!PROPS[kind]) return;
+  const now = Date.now();
+  if(now - lastHumanThrow < PROP_COOLDOWN){ showToast('手速太快了，歇一下'); return; }
+  lastHumanThrow = now;
+  closePropBar();
+  throwProp(0, pid, kind);
+  const pp = propsOf(pid);
+  const nice = PROPS[kind].nice;
+  if(Math.random() < (nice ? pp.thank : pp.revenge)){
+    const name = state.players[pid].name;
+    setTimeout(()=>{
+      if(state.players[pid].name !== name) return;      // 期间换了对手
+      aiThrow(pid, pick(nice ? pp.gift : pp.weapon), true);
+    }, 1500 + Math.random() * 500);
+  }
+}
+
+/* AI 朝玩家扔。force 用于回敬（被扔了当然要还手，不受主动扔的冷却限制） */
+function aiThrow(pid, kind, force=false){
+  const now = Date.now();
+  if(!force && now - lastAiThrow < AI_PROP_COOLDOWN) return;
+  lastAiThrow = now;
+  sayLine(pid, PROPS[kind].nice ? 'propGift' : 'propTaunt', true);
+  throwProp(pid, 0, kind);
+}
+
+/* 你炸了对手：跟你不是一队的 AI 可能扔个蛋回来 */
+function propRevengeOnBomb(){
+  const lid = state.landlordId;
+  for(const pid of [1,2]){
+    const enemy = (lid === 0) || (lid === pid);
+    if(!enemy) continue;
+    if(Math.random() < propsOf(pid).revenge * 0.4){
+      setTimeout(()=>aiThrow(pid, pick(propsOf(pid).weapon)), 1400);
+      return;
+    }
+  }
+}
+
+/* 一局结束：定下开局时要扔的东西。
+   对手赢了你 → 按 spite 扔一个；输给你 → 按 grace 送花，嘴硬的也可能扔蛋泄愤；
+   跟你同一队赢了 → 按 grace 给你点个赞。春天、反春天概率翻倍。 */
+function planRoundEndProps(iWin, landlordWins, settle){
+  pendingProps = [];
+  const spring = !!(settle && settle.springMult > 1);
+  const boost = spring ? 2 : 1;
+  for(const pid of [1,2]){
+    const pp = propsOf(pid);
+    const aiWon = (state.landlordId === pid) === landlordWins;
+    const teammate = aiWon === iWin;
+    let kind = null;
+    if(teammate){
+      if(iWin && Math.random() < pp.grace * boost) kind = pick(pp.gift);
+    } else if(aiWon){
+      if(Math.random() < pp.spite * boost) kind = pick(pp.weapon);
+    } else if(Math.random() < pp.grace * boost){
+      kind = pick(pp.gift);
+    } else if(Math.random() < pp.spite * 0.5){
+      kind = pick(pp.weapon);
+    }
+    if(kind) pendingProps.push({ pid, name: state.players[pid].name, kind });
+  }
+  /* 一局最多一个，两个人同时扔太吵 */
+  if(pendingProps.length > 1) pendingProps = [pick(pendingProps)];
+}
+
+function runPendingProps(gen){
+  const list = pendingProps;
+  pendingProps = [];
+  for(const it of list){
+    setTimeout(()=>{
+      if(gen !== flowGen) return;
+      if(state.players[it.pid].name !== it.name) return;   // 段位变了换了人，这笔账就算了
+      aiThrow(it.pid, it.kind, true);
+    }, 1100);
+  }
+}
+
+/* --------------------------------------------------------------------------
    选牌：点一下切换；按住横向滑过多张可连续多选（手机上的关键交互）
    -------------------------------------------------------------------------- */
 function toggleCard(id){
@@ -3429,9 +3870,9 @@ function showResult(iWin, landlordWins, winner, settle, extra){
     `<span class="term">叫分 <b>${settle.bid}</b></span>`
   ];
   if(settle.grabs > 0) terms.push(`<span class="term">抢 ${settle.grabs} 次 <b>${Math.pow(2, settle.grabs)}</b></span>`);
-  if(settle.exposed != null) terms.push(`<span class="term">明牌 <b>${EXPOSE_MULT}</b></span>`);
-  if(settle.bombs > 0) terms.push(`<span class="term">${settle.bombs} 炸 <b>${Math.pow(2, settle.bombs)}</b></span>`);
-  if(settle.springMult > 1) terms.push(`<span class="term">${settle.spring ? '春天' : '反春天'} <b>2</b></span>`);
+  if(settle.exposed != null) terms.push(`<span class="term">明牌 <b>${settle.exposeMult}</b></span>`);
+  if(settle.bombs > 0) terms.push(`<span class="term">${settle.bombs} 炸 <b>${Math.pow(settle.bombFactor, settle.bombs)}</b></span>`);
+  if(settle.springMult > 1) terms.push(`<span class="term">${settle.spring ? '春天' : '反春天'} <b>${settle.springMult}</b></span>`);
   if(settle.lordDouble > 1) terms.push(`<span class="term">地主加倍 <b>2</b></span>`);
 
   /* 两家农民加倍不同时，就没有「统一的一份」可言，改成每行标各自的倍数 */
@@ -3454,6 +3895,7 @@ function showResult(iWin, landlordWins, winner, settle, extra){
   el('resultBody').innerHTML =
     `<div>${winner.name} 先出完牌，<b>${landlordWins ? '地主胜' : '农民胜'}</b>。</div>` +
     `<div>你这局的身份：<b>${state.landlordId === 0 ? '地主' : '农民'}</b></div>` +
+    (ruleOf(settle.rule) ? `<div>本局规则：<b>${ruleOf(settle.rule).name}</b>（${ruleOf(settle.rule).desc}）</div>` : '') +
     `<div class="settle">
        <div class="calc">${terms.join('<span>×</span>')}<span class="eq">${eq}</span></div>
        ${rows}
@@ -3625,6 +4067,19 @@ const SFX_SPECS = {
   /* 定地主 */
   landlord: { dur:0.6, build:(c)=>{
     arp(c, [523,659,784], { step:0.07, dur:0.26, gain:0.26, echo:0.13 });
+  }},
+
+  /* 道具：扔出去的风声、鸡蛋砸中、送花点赞的「啵」 */
+  toss: { dur:0.3, build:(c)=>{
+    noiseHit(c, { dur:0.26, gain:0.22, type:'bandpass', freq:500, freqTo:2400, q:1.2 });
+  }},
+  splat: { dur:0.3, build:(c)=>{
+    noiseHit(c, { dur:0.18, gain:0.5, type:'lowpass', freq:1000, freqTo:180, q:0.7 });
+    tone(c, { type:'sine', from:190, to:60, dur:0.14, gain:0.34 });
+  }},
+  pop: { dur:0.35, build:(c)=>{
+    tone(c, { type:'sine', from:620, to:1320, dur:0.08, gain:0.26 });
+    arp(c, [1046,1318], { t0:0.06, step:0.05, dur:0.16, gain:0.13 });
   }}
 };
 
@@ -3836,10 +4291,35 @@ function bindEvents(){
   el('recordBtn').addEventListener('click', ()=>{ renderRecord(); el('recordOverlay').classList.add('show'); });
   el('closeRecord').addEventListener('click', ()=> el('recordOverlay').classList.remove('show'));
   el('closeExposedHand').addEventListener('click', ()=> el('exposedHandOverlay').classList.remove('show'));
-  /* 点明牌的 AI 座位看他的牌 */
+  /* 点 AI 座位：弹出道具栏。明牌的座位点头像以外的地方是看他的牌 */
   for(const [pid, seatId] of [[1,'seatLeft'],[2,'seatRight']]){
-    el(seatId).addEventListener('click', ()=>{ if(state.exposed === pid) showExposedHand(); });
+    el(seatId).addEventListener('click', (ev)=>{
+      if(state.exposed === pid && !ev.target.closest('.avatar')) showExposedHand();
+      else openPropBar(pid);
+    });
   }
+  el('propBar').addEventListener('click', (ev)=>{
+    const btn = ev.target.closest('[data-prop]');
+    if(btn && propTarget != null) humanThrow(propTarget, btn.dataset.prop);
+  });
+  /* 点道具栏和座位以外的地方就收起 */
+  window.addEventListener('pointerdown', (ev)=>{
+    if(el('propBar').hidden) return;
+    if(ev.target.closest('#propBar') || ev.target.closest('.seat')) return;
+    closePropBar();
+  });
+
+  el('dealMode').addEventListener('change', (e)=>{
+    state.dealMode = e.target.value === 'noshuffle' ? 'noshuffle' : 'shuffle';
+    savePrefs();
+    showToast(state.dealMode === 'noshuffle' ? '下一局起不洗牌' : '下一局起正常洗牌');
+  });
+  el('rulesBtn').addEventListener('click', ()=>{
+    state.randomRules = !state.randomRules;
+    savePrefs();
+    render();
+    showToast(state.randomRules ? '随机规则已开启，下一局生效' : '随机规则已关闭，下一局生效');
+  });
 
   window.addEventListener('keydown', (e)=>{
     if(e.target.tagName === 'SELECT') return;
@@ -3851,7 +4331,7 @@ function bindEvents(){
 
   /* 尺寸变化：转屏、地址栏收起、软键盘 */
   let resizeTimer = null;
-  const onResize = ()=>{ clearTimeout(resizeTimer); resizeTimer = setTimeout(layoutSizes, 80); };
+  const onResize = ()=>{ closePropBar(); clearTimeout(resizeTimer); resizeTimer = setTimeout(layoutSizes, 80); };
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', onResize);
   if(window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
@@ -3872,6 +4352,7 @@ function bindEvents(){
   el('difficulty').value = state.aiDifficulty;
   el('aiSpeed').value = String(state.aiThinkMs);
   el('sfxVol').value = state.sfxVolume;
+  el('dealMode').value = state.dealMode;
   el('baseScore').value = String(state.base);
   /* 存档里的底分如果不在选项里，select 会变成空白，回落到默认值 */
   if(!el('baseScore').value){
