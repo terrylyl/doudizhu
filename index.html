@@ -290,6 +290,9 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
 
 /* 我的手牌 ---------------------------------------------------------------- */
 .mine{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 2px}
+.mine button.ghost{font-size:12px;padding:4px 8px;min-height:28px;border-radius:10px}
+.mine button[aria-pressed="true"]{background:var(--gold);color:#153451}
+.hand-row .card.grouped::before{content:"";position:absolute;left:2px;top:1px;width:15px;height:4px;border-radius:3px;background:var(--band)}
 .mine .nm{font-size:12.5px;font-weight:600;white-space:nowrap}
 .mine .st{font-size:12px;color:var(--gold);min-height:1.2em;text-align:right;flex:1;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -654,7 +657,9 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
   <div>
     <div class="mine">
       <span class="nm" id="myName">你</span>
-      <span class="st" id="statusText">请开始新局</span>
+      <span class="st" id="statusText">准备中</span>
+      <button class="ghost" id="sortBtn" aria-pressed="false">理牌</button>
+      <button class="ghost" id="countBtn" aria-pressed="false">记牌</button>
     </div>
     <div class="hand" id="playerHand" aria-label="你的手牌"></div>
   </div>
@@ -773,7 +778,7 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
     </div>
     <div class="row">
       <label for="counterToggle">记牌器</label>
-      <span id="counterCtl"></span>
+      <button class="ghost" id="counterToggle"></button>
     </div>
     <div class="row">
       <label>积分</label>
@@ -827,7 +832,7 @@ button.icon{padding:7px 10px;font-size:15px;line-height:1}
         <b>抢地主：</b>叫分后另外两家可以抢，原叫分者可以反抢，每抢一次倍数翻倍。<b>叫满 3 分则锁定地主位，不可抢</b>。<br />
         <b>明牌：</b>只有地主能明牌，倍数 ×3，代价是手牌对两家公开 —— 他们会看着你的牌决定加倍，也会更针对你出牌。<br />
         <b>加倍：</b>定地主后，两名农民各自决定加不加倍（只影响自己那一份），地主看到结果后可以反加倍（对两家同时生效）。<br />
-        <b>记牌器：</b>花 500 积分一次性解锁，之后在设置里开关。显示两名对手手里各点数还剩几张。<br />
+        <b>记牌器：</b>点「记牌」随时开关。显示两名对手手里各点数还剩几张。<br />
         <b>底分门槛：</b>打某档底分需要它 20 倍的积分，不够会自动降档；输光了补 100 分继续。<br />
         <b>不洗牌：</b>上一局打出的牌按顺序收回来，只切几下、几张一叠地发，同点数的牌容易扎堆，炸弹明显变多。积分照常算。<br />
         <b>随机规则：</b>打开后每局开局抽一条特殊规则（炸弹 ×3、和平局、春天 ×4、明牌 ×5、禁止加倍、底牌朝天），显示在牌桌右上角。<br />
@@ -1019,9 +1024,9 @@ let state = {
   /* 明牌：地主亮牌，倍数 ×3。null = 没明牌，否则是明牌者的 pid（只可能是地主） */
   exposed: null,
 
-  /* 记牌器：花积分一次性解锁，之后可自由开关 */
+  /* 记牌器：牌桌与菜单共用同一开关 */
   counterOn: false,
-  unlocked: { counter:false },
+
 
   /* 两个 AI 座位的性格 key（见 PERSONAS）。跨局保持，菜单里可以换对手。 */
   personas: [null, 'steady', 'sly'],
@@ -1171,7 +1176,7 @@ function saveWallet(){
   try{
     localStorage.setItem(WALLET_KEY, JSON.stringify({
       points: state.points, base: state.base,
-      unlocked: state.unlocked, counterOn: state.counterOn,
+      counterOn: state.counterOn,
       /* 对手跟着钱包一起存：积分是记在这两位身上的 */
       personas: state.personas,
       names: [state.players[1].name, state.players[2].name],
@@ -1191,8 +1196,8 @@ function loadWallet(){
         state.points = s.points;
       }
       if(typeof s.base === 'number' && s.base > 0) state.base = CONFIG.baseScore = s.base;
-      if(s.unlocked && typeof s.unlocked === 'object') state.unlocked.counter = !!s.unlocked.counter;
-      state.counterOn = !!s.counterOn && state.unlocked.counter;
+
+      state.counterOn = !!s.counterOn;
       /* 对手：性格 key 必须是认识的，名字必须非空，否则重新分配 */
       const okPersonas = Array.isArray(s.personas) && [1,2].every(i=>PERSONAS[s.personas[i]]);
       const okNames = Array.isArray(s.names) && s.names.length === 2 && s.names.every(n=>typeof n === 'string' && n);
@@ -1450,7 +1455,7 @@ function labels(cards){ return (cards||[]).map(c=>c.label).join(' '); }
    Hand Type Detection
    Returns {type: string, mainRank: number, len: number, extra?: {...}}
    Types (string): 'pass'(empty), 'single','pair','triple','three_one','three_pair',
-                   'sequence','pair_sequence','airplane','bomb','rocket','four_two' (四带二 treated as bomb-like not allowed normally)
+                   'sequence','pair_sequence','airplane','bomb','rocket','four_two'
    ========================= */
 
 /* Determine hand type from an array of card objects */
@@ -1488,7 +1493,7 @@ function detectHandType(cards){
   }
 
   // sequences (single sequence length >=5)
-  const ranks = Array.from(new Set(hand.filter(c=>c.rank<16).map(c=>c.rank))).sort((a,b)=>a-b);
+  const ranks = Array.from(new Set(hand.filter(c=>c.rank<15).map(c=>c.rank))).sort((a,b)=>a-b);
   if(cards.length>=5 && cards.length===ranks.length){
     let ok=true;
     for(let i=1;i<ranks.length;i++){ if(ranks[i] !== ranks[i-1]+1){ ok=false; break; } }
@@ -1502,13 +1507,13 @@ function detectHandType(cards){
     if(Object.values(cnt).every(v=>v===2) && rankList.length===cards.length/2){
       let ok=true;
       for(let i=1;i<rankList.length;i++){ if(rankList[i]!==rankList[i-1]+1) {ok=false;break;} }
-      if(ok && rankList[rankList.length-1]<16) return {type:'pair_sequence', mainRank:rankList[rankList.length-1], len:cards.length};
+      if(ok && rankList[rankList.length-1]<15) return {type:'pair_sequence', mainRank:rankList[rankList.length-1], len:cards.length};
     }
   }
 
   // airplane (连三) — sequence of triples, possibly with equal number of single/cards/ pairs as wings
   // detect triples sequence
-  const triples = Object.keys(cnt).filter(k=>cnt[k]===3).map(Number).sort((a,b)=>a-b);
+  const triples = Object.keys(cnt).filter(k=>cnt[k]===3 && Number(k)<15).map(Number).sort((a,b)=>a-b);
   if(triples.length>0){
     // consecutive triples?
     let maxSeq = [];
@@ -1526,17 +1531,17 @@ function detectHandType(cards){
         return {type:'airplane', mainRank:maxSeq[maxSeq.length-1], len:cards.length, blocks:seqLen, wings:'single'};
       }
       // airplane with pairs: cards.length === seqLen*5 (triples + same number pairs)
-      if(cards.length === seqLen*5){
+      if(cards.length === seqLen*5 && (groups[2]||[]).length===seqLen){
         return {type:'airplane', mainRank:maxSeq[maxSeq.length-1], len:cards.length, blocks:seqLen, wings:'pair'};
       }
     }
   }
 
-  // bomb of 4 used as "four带二" (allowed in some rule sets) - we will treat four带二 as bomb when it's exactly 6 or 8 with attachments
+  // 四带两张或两对，不能当炸弹压其他牌型。
   if(Object.values(cnt).includes(4)){
     const mainRank = Number(Object.keys(cnt).find(k=>cnt[k]===4));
     const total = cards.length;
-    if(total===6 || total===8) return {type:'four_two', mainRank, len:total};
+    if(total===6 || (total===8 && (groups[2]||[]).length===2)) return {type:'four_two', mainRank, len:total};
   }
 
   // fallback: if none matched, return invalid
@@ -1573,13 +1578,8 @@ function canBeat(current, candidate){
 
   // types must match and length equal (except some special combos)
   if(a.type === b.type && a.len === b.len){
-    // compare main ranks
+    if(a.type==='airplane' && a.wings!==b.wings) return false;
     return a.mainRank > b.mainRank;
-  }
-
-  // four带二: allow when current is not bomb but a is four_two => treat as bomb-like -> beats others
-  if(a.type==='four_two'){
-    if(b.type!=='bomb' && b.type!=='rocket') return true;
   }
   // otherwise cannot beat
   return false;
@@ -1615,16 +1615,15 @@ function generateCandidates(hand){
   // triple+single and triple+pair
   for(const r in cnt) if(cnt[r]>=3){
     const triple = findByRank(handCopy, Number(r), 3);
-    // find smallest single not in triple
-    const others = handCopy.filter(c=>c.rank !== Number(r));
-    if(others.length >=1) cands.push(triple.concat([others[0]])); // three_one
-    // try pair
-    const pairRank = Object.keys(cnt).find(k=>k!=r && cnt[k]>=2);
-    if(pairRank) cands.push(triple.concat(findByRank(handCopy, Number(pairRank),2)));
+    for(const k of Object.keys(cnt).map(Number)){
+      if(k === Number(r)) continue;
+      cands.push(triple.concat(findByRank(handCopy,k,1)));
+      if(cnt[k]>=2) cands.push(triple.concat(findByRank(handCopy,k,2)));
+    }
   }
 
   // sequences (length >=5)
-  const uniqueRanks = Array.from(new Set(handCopy.map(c=>c.rank))).filter(r=>r<16).sort((a,b)=>a-b);
+  const uniqueRanks = Array.from(new Set(handCopy.map(c=>c.rank))).filter(r=>r<15).sort((a,b)=>a-b);
   for(let i=0;i<uniqueRanks.length;i++){
     let seq=[uniqueRanks[i]];
     for(let j=i+1;j<uniqueRanks.length;j++){
@@ -1639,7 +1638,7 @@ function generateCandidates(hand){
   }
 
   // pair sequences (行连对) >=3 pairs
-  const pairRanks = Object.keys(cnt).filter(k=>cnt[k]>=2).map(Number).filter(r=>r<16).sort((a,b)=>a-b);
+  const pairRanks = Object.keys(cnt).filter(k=>cnt[k]>=2).map(Number).filter(r=>r<15).sort((a,b)=>a-b);
   for(let i=0;i<pairRanks.length;i++){
     let seq=[pairRanks[i]];
     for(let j=i+1;j<pairRanks.length;j++){
@@ -1657,7 +1656,7 @@ function generateCandidates(hand){
   }
 
   // airplane simple: consecutive triples (>=2)
-  const tripleRanks = Object.keys(cnt).filter(k=>cnt[k]>=3).map(Number).filter(r=>r<16).sort((a,b)=>a-b);
+  const tripleRanks = Object.keys(cnt).filter(k=>cnt[k]>=3).map(Number).filter(r=>r<15).sort((a,b)=>a-b);
   for(let i=0;i<tripleRanks.length;i++){
     let seq=[tripleRanks[i]];
     for(let j=i+1;j<tripleRanks.length;j++){
@@ -1686,13 +1685,65 @@ function generateCandidates(hand){
     }
   }
 
-  // unique cands by label to avoid duplicates
+  // 同点数不同花色只提示一次。整手可出时也纳入候选（如四带二）。
+  cands.push(handCopy);
   const uniq = new Map();
   for(const c of cands){
-    const key = c.map(x=>x.id).sort().join(',');
-    if(!uniq.has(key)) uniq.set(key,c);
+    const key = c.map(x=>x.rank).sort().join(',');
+    if(!uniq.has(key) && detectHandType(c).type !== 'invalid') uniq.set(key,c);
   }
   return Array.from(uniq.values());
+}
+
+function isPower(type){ return type==='rocket' || type==='bomb'; }
+
+// 按点数消耗牌，避免顺子、对子共用同一张牌。先保留王炸和炸弹，再取长组合。
+function groupHand(hand){
+  const pool = hand.slice();
+  const groups = [];
+  const left = rankCounts(pool);
+  const moves = generateCandidates(hand).map(cards=>({cards,...detectHandType(cards)}));
+  moves.sort((a,b)=> Number(isPower(b.type))-Number(isPower(a.type)) ||
+    b.len-a.len || a.mainRank-b.mainRank);
+  for(const m of moves){
+    const need = rankCounts(m.cards);
+    if(!Object.keys(need).every(r=>left[r]>=need[r])) continue;
+    for(const r in need) left[r]-=need[r];
+    const group = m.cards.map(c=>pool.splice(pool.findIndex(x=>x.rank===c.rank),1)[0]);
+    sortHandDesc(group);
+    groups.push(group);
+  }
+  return groups.concat(pool.map(c=>[c]));
+}
+
+function hintMessage(hand,hint,index,total){
+  const option = (index+1)+'/'+total;
+  if(hint.length===hand.length) return '出完即胜 · '+handTypeName(hint);
+  if(detectHandType(hand).type!=='invalid'){
+    return '会拆开'+handTypeName(hand)+'，可考虑不出 · '+option;
+  }
+  return handTypeName(hint)+' · '+option;
+}
+
+function rankedHints(hand,current){
+  const counts = rankCounts(hand);
+  const moves = generateCandidates(hand).filter(c=>canBeat(current,c));
+  function cost(cards){
+    if(cards.length===hand.length) return -10000;
+    const {type,mainRank} = detectHandType(cards);
+    const used = rankCounts(cards);
+    const split = Object.keys(used).reduce((n,r)=>n+(counts[r]===used[r]?0:counts[r]===4?1200:32),0);
+    const breakRocket = counts[16] && counts[17] && (used[16] || used[17]) && type!=='rocket';
+    const rest = hand.filter(c=>!cards.some(x=>x.id===c.id));
+    const finishNext = detectHandType(rest).type!=='invalid';
+    const turns = finishNext ? 1 : groupHand(rest).length;
+    const power = isPower(type);
+    // 王炸拿回出牌权后能直接走完，优先于拆王或放走对手。
+    if(type==='rocket' && finishNext) return -500;
+    return (power?2000:0) + (breakRocket?1000:0) + split +
+      turns*90 + mainRank*3 - cards.length*6 + cards.reduce((n,c)=>n+c.rank,0)*0.15;
+  }
+  return moves.map(cards=>({cards,score:cost(cards)})).sort((a,b)=>a.score-b.score).map(x=>x.cards);
 }
 
 /* =========================
@@ -1721,7 +1772,7 @@ function estimateHandStrength(hand){
     if(cnt[r]===4) score += 20;
   }
   // sequences bonus
-  const uniques = Array.from(new Set(hand.map(c=>c.rank))).filter(r=>r<16).sort((a,b)=>a-b);
+  const uniques = Array.from(new Set(hand.map(c=>c.rank))).filter(r=>r<15).sort((a,b)=>a-b);
   let seqLen=1, maxSeq=1;
   for(let i=1;i<uniques.length;i++){
     if(uniques[i]===uniques[i-1]+1) seqLen++; else { if(seqLen>maxSeq) maxSeq=seqLen; seqLen=1; }
@@ -2041,7 +2092,29 @@ const AI = {
     const lid = st.landlordId;
     const exposedLord = (st.exposed != null && st.exposed === lid && playerId !== lid);
     const lordCards = (lid == null) ? 99 : st.players[lid].hand.length;
-    const mustBlock = exposedLord && lordCards <= 5;
+    const finish = valid.find(c=>c.length===hand.length);
+    if(finish) return finish;
+    const farmer = lid!=null && playerId!==lid;
+    const next = (playerId+1)%3;
+    const following = currentPlay && currentPlay.length;
+    const mustBlock = farmer && (lordCards<=2 || (exposedLord && lordCards<=5));
+    if(farmer){
+      if(following && st.lastOwner!==lid){
+        // 队友控场时让牌。仅在下家是地主且可能一手走完时抬高门槛。
+        if(next!==lid || lordCards>2 || currentPlay.length!==lordCards) return null;
+      }
+      const ordinary = valid.filter(c=>!isPower(detectHandType(c).type));
+      if(!following && next!==lid){
+        const n = st.players[next].hand.length;
+        const feed = ordinary.filter(c=>c.length===n && n<=2);
+        if(feed.length) return feed.sort((a,b)=>a[0].rank-b[0].rank)[0];
+      }
+      if(mustBlock){
+        const safe = ordinary.filter(c=>c.length!==lordCards);
+        if(safe.length) valid=safe;
+        else if(ordinary.length) return ordinary.sort((a,b)=>detectHandType(b).mainRank-detectHandType(a).mainRank)[0];
+      }
+    }
 
     /* 炸弹的「舍不得程度」。
        只在「除了炸就没别的能压」时才有意义 —— 有普通牌能压的时候
@@ -2194,6 +2267,7 @@ async function biddingPhase(gen){
 
     let bid;
     if(player.id === 0){
+      setStatus('叫分中');
       setTableHint('轮到你叫分');
       bid = await humanBidPrompt(currentMax);
       if(gen !== flowGen) return false;
@@ -3142,10 +3216,20 @@ function layoutHand(perRow){
    -------------------------------------------------------------------------- */
 const handNodes = new Map();
 
+let grouped = false;
 function renderHand(){
   const wrap = el('playerHand');
-  const hand = state.players[0].hand;
-  sortHandDesc(hand);
+  const original = state.players[0].hand;
+  const bands = new Map();
+  const hand = grouped ? [] : original.slice();
+  if(grouped){
+    groupHand(original).forEach((group,i)=>{
+      for(const c of group){
+        bands.set(c.id,i%2 ? '#2074cc' : '#ee9520');
+        hand.push(c);
+      }
+    });
+  } else sortHandDesc(hand);
 
   /* 回收已经打出去的牌 */
   const live = new Set(hand.map(c=>c.id));
@@ -3169,6 +3253,8 @@ function renderHand(){
     slice.forEach((c, i)=>{
       let node = handNodes.get(c.id);
       if(!node){ node = cardDOM(c); handNodes.set(c.id, node); }
+      node.classList.toggle('grouped',grouped);
+      node.style.setProperty('--band',bands.get(c.id)||'');
       node.classList.toggle('selected', state.selectedIds.has(c.id));
       node.classList.toggle('hinted', state.hintIds.has(c.id));
       if(rowNode.children[i] !== node) rowNode.insertBefore(node, rowNode.children[i] || null);
@@ -3288,7 +3374,7 @@ const COUNTER_LABEL = {10:'10',11:'J',12:'Q',13:'K',14:'A',15:'2',16:'小',17:'�
 
 function renderCounter(){
   const box = el('counter');
-  const on = state.counterOn && state.unlocked.counter && state.landlordId != null;
+  const on = state.counterOn && state.landlordId != null;
   box.hidden = !on;
   if(!on) return;
 
@@ -3416,36 +3502,16 @@ function swapOpponents(){
   showToast(`新对手：${state.players[1].name} 和 ${state.players[2].name}`);
 }
 
-/* 菜单里的记牌器控件：没解锁时是「解锁」按钮，解锁后是开关 */
-const COUNTER_PRICE = 500;
 function renderCounterCtl(){
-  const box = el('counterCtl');
-  if(!state.unlocked.counter){
-    box.innerHTML = `<button class="ghost" id="unlockCounterBtn">解锁 · ${COUNTER_PRICE} 分</button>`;
-    el('unlockCounterBtn').addEventListener('click', unlockCounter);
-  } else {
-    box.innerHTML = `<button class="ghost" id="counterToggle">${state.counterOn ? '已开启' : '关闭'}</button>`;
-    el('counterToggle').addEventListener('click', ()=>{
-      state.counterOn = !state.counterOn;
-      saveWallet();
-      renderCounterCtl();
-      renderCounter();
-      showToast(state.counterOn ? '记牌器已开启' : '记牌器已关闭');
-    });
-  }
+  el('counterToggle').textContent = state.counterOn ? '已开启' : '关闭';
+  for(const id of ['counterToggle','countBtn']) el(id).setAttribute('aria-pressed',String(state.counterOn));
 }
-function unlockCounter(){
-  if(state.points[0] < COUNTER_PRICE){
-    showToast(`积分不够，还差 ${COUNTER_PRICE - state.points[0]} 分`);
-    return;
-  }
-  state.points[0] -= COUNTER_PRICE;
-  state.unlocked.counter = true;
-  state.counterOn = true;
+function toggleCounter(){
+  state.counterOn = !state.counterOn;
   saveWallet();
-  appendLog(`花 ${COUNTER_PRICE} 分解锁了记牌器。`);
-  render();
-  showToast('记牌器已解锁');
+  renderCounterCtl();
+  renderCounter();
+  showToast(state.counterOn ? '记牌器已开启 · 两名对手合计' : '记牌器已关闭');
 }
 
 /* --------------------------------------------------------------------------
@@ -3829,15 +3895,15 @@ function onHumanHint(){
   if(el('hintBtn').disabled) return;
   const hand = state.players[0].hand;
   const current = (state.lastOwner != null && state.lastOwner !== 0) ? state.lastPlay : null;
-  const candidates = generateCandidates(hand);
-  const valid = current ? candidates.filter(c=>canBeat(current, c)) : candidates;
-  if(valid.length === 0){ showToast('没有能压过的牌，只能不出'); return; }
-  valid.sort((a,b)=> a.length - b.length || detectHandType(a).mainRank - detectHandType(b).mainRank);
-  const hint = valid[0];
+  const valid = rankedHints(hand,current);
+  if(!valid.length){ showToast('没有能压过的牌，只能不出'); return; }
+  const prev = valid.findIndex(c=>c.length===state.hintIds.size && c.every(x=>state.hintIds.has(x.id)));
+  const index = (prev+1)%valid.length;
+  const hint = valid[index];
   state.selectedIds = new Set(hint.map(c=>c.id));
   state.hintIds = new Set(hint.map(c=>c.id));
   renderHand();
-  showToast(`已选中：${handTypeName(hint)}`);
+  showToast(hintMessage(hand,hint,index,valid.length));
 }
 
 /* ---- 浮层 ---------------------------------------------------------------- */
@@ -4246,6 +4312,14 @@ function bindEvents(){
   el('newGameBtn').addEventListener('click', ()=>{ startNewGame(); });
   el('playBtn').addEventListener('click', onHumanPlay);
   el('passBtn').addEventListener('click', onHumanPass);
+  el('sortBtn').addEventListener('click',()=>{
+    grouped = !grouped;
+    el('sortBtn').setAttribute('aria-pressed',String(grouped));
+    el('sortBtn').textContent = grouped ? '按大小' : '理牌';
+    renderHand();
+    showToast(grouped ? '已按牌型排列 · 相邻同色为一组' : '已按大小排列');
+  });
+  for(const id of ['countBtn','counterToggle']) el(id).addEventListener('click',toggleCounter);
   el('hintBtn').addEventListener('click', onHumanHint);
   el('autoBtn').addEventListener('click', toggleAuto);
 
